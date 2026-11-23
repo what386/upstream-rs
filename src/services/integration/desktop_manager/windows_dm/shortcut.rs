@@ -8,11 +8,38 @@ use crate::{
 use anyhow::{Context, Result, anyhow};
 use std::{
     fs,
+    os::windows::ffi::OsStrExt,
     path::{Path, PathBuf},
     process::Command,
 };
+use windows_sys::Win32::UI::Shell::{SHCNE_CREATE, SHCNF_PATHW, SHChangeNotify};
 
 impl WindowsDesktopHandler {
+    pub(in super::super) fn notify_shortcuts_created(directory: &Path) -> Result<()> {
+        for entry in fs::read_dir(directory)? {
+            let entry = entry?;
+            let path = entry.path();
+            if path
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("lnk"))
+                && entry.file_type()?.is_file()
+            {
+                let path: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+                // SHCNF_PATHW takes a null-terminated UTF-16 path. The buffer
+                // lives through the call, and SHCNE_CREATE uses only item 1.
+                unsafe {
+                    SHChangeNotify(
+                        SHCNE_CREATE as i32,
+                        SHCNF_PATHW,
+                        path.as_ptr().cast(),
+                        std::ptr::null(),
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(in super::super) async fn create_entry<H>(
         &self,
         paths: &UpstreamPaths,

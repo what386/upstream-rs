@@ -91,6 +91,7 @@ sevenz-rust2 = { version = "0.25.0", default-features = false, features = [
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell"] }
 winapi = { version = "0.3", features = [
     "winuser",
     "processthreadsapi",

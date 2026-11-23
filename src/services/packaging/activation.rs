@@ -222,7 +222,10 @@ impl PreparedInstall {
                 )
             })?;
             #[cfg(windows)]
-            DesktopManager::remove_legacy_entry(paths, &self.package.id)?;
+            {
+                DesktopManager::remove_legacy_entry(paths, &self.package.id)?;
+                DesktopManager::notify_start_menu_shortcuts_created(&destination);
+            }
         }
 
         Ok(())

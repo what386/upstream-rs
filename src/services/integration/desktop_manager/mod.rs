@@ -688,6 +688,13 @@ impl<'a> DesktopManager<'a> {
         WindowsDesktopHandler::remove_legacy_entry(paths, name)
     }
 
+    #[cfg(windows)]
+    pub fn notify_start_menu_shortcuts_created(directory: &Path) {
+        if let Err(error) = WindowsDesktopHandler::notify_shortcuts_created(directory) {
+            tracing::warn!(path = %directory.display(), %error, "Could not notify Windows about new Start menu shortcuts");
+        }
+    }
+
     pub fn entry_exists(paths: &UpstreamPaths, name: &str) -> Result<bool> {
         #[cfg(target_os = "macos")]
         {
