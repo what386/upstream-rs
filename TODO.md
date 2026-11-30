@@ -1,7 +1,7 @@
 # TODO — upstream-cli
 
 @created: 2026-01-31
-@modified: 2026-11-23
+@modified: 2026-11-30
 
 
 ## Tasks
@@ -14,11 +14,4 @@
 
 - [ ] feat: upstream.patch files to allow users to customize built software
       @created 2026-10-15 19:24
-
-
-## Completed
-
-- [x] fix start menu indexing on windows
-      @created 2026-11-23 17:18
-      @completed 2026-11-23 17:19
 

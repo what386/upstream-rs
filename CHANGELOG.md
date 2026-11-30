@@ -1,8 +1,15 @@
 # Changelog — upstream-cli
 
-*Generated on 2026-11-22*
+*Generated on 2026-11-30*
 
 _Generated on 2026-11-16_
+
+## 2.27.1 — 2026-11-30
+
+### Changes
+
+- fix start menu indexing on windows
+
 
 ## 2.27.0 — 2026-11-22
 
