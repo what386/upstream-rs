@@ -11,7 +11,7 @@ use anyhow::{Result, anyhow};
 use std::path::Path;
 
 use super::{
-    super::checksum_verifier::is_checksum_asset_name,
+    super::checksums::is_checksum_asset_name,
     SignatureScheme, SignatureVerificationStatus, TrustedSignatureKeys,
     asset_selector::{find_signature_assets, signature_target_name},
     cosign::verify_cosign_signature,
