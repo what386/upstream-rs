@@ -45,6 +45,7 @@ fn parse_file_hash_row(line: &str) -> Option<ChecksumEntry> {
     let (filename, length) = name_and_length
         .trim_end()
         .rsplit_once(char::is_whitespace)?;
+
     length.parse::<u64>().ok()?;
     let (algo, digest) = parse_digest(hash)?;
 
