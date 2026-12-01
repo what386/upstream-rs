@@ -75,7 +75,7 @@ pub enum Commands {
         sources.\n\n\
         EXAMPLES:\n  \
         upstream build BurntSushi/ripgrep\n  \
-        upstream build crates-io:ripgrep --semver 14.1.1\n  \
+        upstream build ripgrep -p crates-io --semver 14.1.1\n  \
         upstream build BurntSushi/ripgrep --branch main\n  \
         upstream build BurntSushi/ripgrep --build-profile rust\n  \
         upstream build owner/repo --build-profile dotnet --tag v1.2.3")]

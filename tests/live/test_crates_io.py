@@ -22,11 +22,11 @@ class CratesIoLiveTests(unittest.TestCase):
         self.assertTrue(version)
         self.assertGreater(crate["metadata"]["downloads"], 0)
 
-        # Fresh clients exercise persistent sparse-index caching and both spellings
-        # of an exact crate version. These commands only fetch metadata.
-        for source in ["crates-io:ripgrep", "https://crates.io/crates/ripgrep"]:
+        # Fresh clients exercise persistent sparse-index caching with both source
+        # forms and both version selectors. These commands only fetch metadata.
+        for source in [("ripgrep", "-p", "crates-io"), ("https://crates.io/crates/ripgrep",)]:
             for selector in ["--semver", "--tag"]:
-                preview = run_upstream("build", source, selector, version, "--dry-run")
+                preview = run_upstream("build", *source, selector, version, "--dry-run")
                 self.assertIn("crates-io:ripgrep", preview.stdout)
                 self.assertIn(version, preview.stdout)
 

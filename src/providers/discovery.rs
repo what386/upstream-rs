@@ -117,21 +117,11 @@ pub fn infer_source(source: &str) -> Result<DiscoveredSource> {
         return Err(anyhow!("Source cannot be empty"));
     }
 
-    if original.starts_with("crates-io:") || original.starts_with("https://crates.io/crates/") {
+    if original.starts_with("https://crates.io/crates/") {
         return Ok(DiscoveredSource {
             repo_slug: crate::providers::sites::crates_io::crate_name(&original)?,
             original,
             provider: Provider::CratesIo,
-            base_url: None,
-            kind: SourceKind::CatalogEntry,
-        });
-    }
-
-    if original.starts_with("appimagehub:") {
-        return Ok(DiscoveredSource {
-            repo_slug: crate::providers::sites::appimagehub::content_id(&original)?,
-            original,
-            provider: Provider::AppImageHub,
             base_url: None,
             kind: SourceKind::CatalogEntry,
         });
@@ -585,6 +575,17 @@ mod tests {
                 resolve_source_for_provider(source, &provider, None),
                 (source.to_string(), None)
             );
+        }
+    }
+
+    #[test]
+    fn catalog_package_keys_do_not_infer_source_providers() {
+        for (provider, slug) in [
+            (Provider::CratesIo, "ripgrep"),
+            (Provider::AppImageHub, "2259793"),
+        ] {
+            let key = crate::models::upstream::Package::key(&provider, slug);
+            assert_ne!(infer_source(&key).unwrap().provider, provider);
         }
     }
 

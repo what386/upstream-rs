@@ -23,10 +23,7 @@ pub struct CratesIoAdapter {
 }
 
 pub fn crate_name(source: &str) -> Result<String> {
-    let source = source
-        .trim()
-        .strip_prefix("crates-io:")
-        .unwrap_or(source.trim());
+    let source = source.trim();
 
     let name = if source.starts_with("https://") {
         let url = reqwest::Url::parse(source)?;
@@ -217,11 +214,7 @@ mod tests {
 
     #[test]
     fn normalizes_crate_sources_and_rejects_non_crate_paths() {
-        for source in [
-            "ripgrep",
-            "crates-io:ripgrep",
-            "https://crates.io/crates/ripgrep/",
-        ] {
+        for source in ["ripgrep", "https://crates.io/crates/ripgrep/"] {
             assert_eq!(crate_name(source).unwrap(), "ripgrep");
         }
 
@@ -229,6 +222,7 @@ mod tests {
             "",
             "../ripgrep",
             "owner/repo",
+            "crates-io:ripgrep",
             "https://example.com/crates/ripgrep",
             "https://crates.io/crates/ripgrep/versions",
         ] {

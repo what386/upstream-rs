@@ -47,7 +47,7 @@ fn registry_options(
 fn release_source(command: &str, source: &str, options: &ProviderOptions) -> GateResult {
     if source_provider(source, options) == Some(Provider::CratesIo) {
         return Err(invalid(format!(
-            "crates.io does not support {command}; use `upstream search <query> --provider crates-io` or `upstream build crates-io:<name>`",
+            "crates.io does not support {command}; use `upstream search <query> --provider crates-io` or `upstream build <name> -p crates-io`",
         )));
     }
 
@@ -149,7 +149,7 @@ pub fn validate(command: &Commands) -> GateResult {
         } => {
             if provider_options.provider == Some(Provider::CratesIo) {
                 return Err(invalid(
-                    "crates.io does not support find's release installation; use `upstream search <query> --provider crates-io` then `upstream build crates-io:<name>`",
+                    "crates.io does not support find's release installation; use `upstream search <query> --provider crates-io` then `upstream build <name> -p crates-io`",
                 ));
             }
 
@@ -192,7 +192,6 @@ mod tests {
     fn crates_build_gates_cover_explicit_and_inferred_providers() {
         let sources: &[&[&str]] = &[
             &["build", "ripgrep", "--provider", "crates-io"],
-            &["build", "crates-io:ripgrep"],
             &["build", "https://crates.io/crates/ripgrep"],
         ];
 
@@ -248,9 +247,10 @@ mod tests {
     #[test]
     fn source_only_provider_rejects_release_commands() {
         for command in ["install", "probe"] {
-            for source in ["crates-io:ripgrep", "https://crates.io/crates/ripgrep"] {
-                rejected(&[command, source], "upstream build");
-            }
+            rejected(
+                &[command, "https://crates.io/crates/ripgrep"],
+                "upstream build",
+            );
 
             rejected(
                 &[command, "ripgrep", "--provider", "crates-io"],
@@ -336,7 +336,10 @@ mod tests {
 
     #[test]
     fn provider_capabilities_and_explicit_overrides_are_respected() {
-        rejected(&["build", "appimagehub:123"], "source builds");
+        rejected(
+            &["build", "https://www.appimagehub.com/p/123"],
+            "source builds",
+        );
         for args in [
             vec!["build", "owner/repo", "--branch", "main"],
             vec![
@@ -349,7 +352,7 @@ mod tests {
             ],
             vec![
                 "build",
-                "crates-io:ripgrep",
+                "https://crates.io/crates/ripgrep",
                 "--provider",
                 "github",
                 "--tag",

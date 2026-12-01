@@ -15,11 +15,10 @@ use super::appimagehub_dtos::{
 
 const API_ROOT: &str = "https://api.opendesktop.org/ocs/v1/";
 
-/// Accept a numeric listing ID, canonical reference, or a shared-store product URL.
+/// Accept a numeric listing ID or a shared-store product URL.
 pub fn content_id(source: &str) -> Result<String> {
     let source = source.trim();
-    let value = source.strip_prefix("appimagehub:").unwrap_or(source);
-    let id = if let Ok(url) = Url::parse(value) {
+    let id = if let Ok(url) = Url::parse(source) {
         ensure!(
             matches!(url.scheme(), "http" | "https"),
             "AppImageHub requires an HTTP(S) product URL"
@@ -43,7 +42,7 @@ pub fn content_id(source: &str) -> Result<String> {
 
         parts[1].to_owned()
     } else {
-        value.to_owned()
+        source.to_owned()
     };
 
     ensure!(
@@ -162,10 +161,9 @@ mod tests {
     };
 
     #[test]
-    fn normalizes_ids_references_and_product_urls() {
+    fn normalizes_ids_and_product_urls() {
         for source in [
             "2259793",
-            "appimagehub:2259793",
             "https://www.appimagehub.com/p/2259793/",
             "https://www.opendesktop.org/p/2259793?x=1",
         ] {
@@ -183,7 +181,7 @@ mod tests {
             "-1",
             "1/2",
             "../1",
-            "appimagehub:abc",
+            "appimagehub:2259793",
             "https://evil.test/p/2259793",
             "https://appimagehub.com/not-a-listing",
             "https://appimagehub.com/p/2259793/file",
@@ -192,19 +190,14 @@ mod tests {
             assert!(content_id(source).is_err(), "{source}");
         }
 
-        for source in [
-            "appimagehub:2259793",
-            "https://www.appimagehub.com/p/2259793",
-        ] {
-            let source = infer_source(source).unwrap();
-            assert_eq!(source.provider, Provider::AppImageHub);
-            assert_eq!(source.repo_slug, "2259793");
-            assert_eq!(source.kind, SourceKind::CatalogEntry);
-            assert_eq!(
-                Package::key(&source.provider, &source.repo_slug),
-                "appimagehub:2259793"
-            );
-        }
+        let source = infer_source("https://www.appimagehub.com/p/2259793").unwrap();
+        assert_eq!(source.provider, Provider::AppImageHub);
+        assert_eq!(source.repo_slug, "2259793");
+        assert_eq!(source.kind, SourceKind::CatalogEntry);
+        assert_eq!(
+            Package::key(&source.provider, &source.repo_slug),
+            "appimagehub:2259793"
+        );
 
         assert!(infer_source("https://appimagehub.com/p/not-numeric").is_err());
         assert_eq!(
