@@ -352,17 +352,20 @@ impl<'a> DesktopManager<'a> {
     }
 
     #[cfg(target_os = "macos")]
-    pub fn new(_paths: &'a UpstreamPaths) -> Result<Self> {
+    pub fn new(_paths: &'a UpstreamPaths, _package_id: &str) -> Result<Self> {
         Err(anyhow!("Desktop integration is unsupported on macOS"))
     }
 
     #[cfg(not(target_os = "macos"))]
-    pub fn new(paths: &'a UpstreamPaths) -> Result<Self> {
+    pub fn new(paths: &'a UpstreamPaths, package_id: &str) -> Result<Self> {
         #[cfg(target_os = "linux")]
-        let backend = PlatformDesktopHandler::linux(LinuxDesktopHandler::new()?);
+        let backend = PlatformDesktopHandler::linux(LinuxDesktopHandler::new(package_id)?);
 
         #[cfg(windows)]
-        let backend = PlatformDesktopHandler::windows(WindowsDesktopHandler::new());
+        let backend = {
+            let _ = package_id;
+            PlatformDesktopHandler::windows(WindowsDesktopHandler::new())
+        };
 
         Ok(Self { paths, backend })
     }

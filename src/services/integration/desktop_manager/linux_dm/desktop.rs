@@ -41,7 +41,7 @@ impl LinuxDesktopHandler {
         entry = if *filetype == Filetype::AppImage {
             let squashfs_root = self
                 .extractor
-                .extract(&name, install_path, message_callback)
+                .extract(install_path, message_callback)
                 .await?;
 
             let embedded = self
@@ -76,7 +76,7 @@ impl LinuxDesktopHandler {
         let entry = if *request.filetype == Filetype::AppImage {
             let squashfs_root = self
                 .extractor
-                .extract(&name, request.staged_install_path, message_callback)
+                .extract(request.staged_install_path, message_callback)
                 .await?;
 
             let embedded = self
@@ -484,7 +484,7 @@ mod tests {
 
         let staged_entry = root.join("workspace/desktop/tool.desktop");
         let staged_icons = root.join("workspace/icons");
-        let manager = DesktopManager::new(&paths).expect("desktop manager");
+        let manager = DesktopManager::new(&paths, &staged.id).expect("desktop manager");
         manager
             .prepare_package_entry(
                 &staged,

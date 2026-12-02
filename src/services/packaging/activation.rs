@@ -85,7 +85,7 @@ impl PreparedInstall {
     where
         H: FnMut(&str),
     {
-        let desktop_manager = DesktopManager::new(paths)?;
+        let desktop_manager = DesktopManager::new(paths, &self.package.id)?;
 
         let mut final_package = self.final_package(paths)?;
         let desktop_path = self.workspace.desktop_path(&self.package.id)?;

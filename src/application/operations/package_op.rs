@@ -171,7 +171,7 @@ pub fn rename(
 pub async fn add_entry(name: &str, paths: &UpstreamPaths) -> Result<()> {
     let mut database = PackageDatabase::open(&paths.metadata.packages_database_file)?;
     let mut package = load_package(&database, name)?;
-    let manager = DesktopManager::new(paths)?;
+    let manager = DesktopManager::new(paths, &package.id)?;
     let snapshot = DesktopManager::snapshot_for_package(paths, &package)?;
     let mut ignored = Some(|_: &str| {});
     let result = async {
@@ -197,7 +197,8 @@ pub fn remove_entry(name: &str, paths: &UpstreamPaths) -> Result<()> {
     let snapshot = DesktopManager::snapshot_for_package(paths, &package)?;
     let mut ignored = Some(|_: &str| {});
     let result = (|| {
-        DesktopManager::new(paths)?.disable_package_entry(&mut package, &mut ignored)?;
+        DesktopManager::new(paths, &package.id)?
+            .disable_package_entry(&mut package, &mut ignored)?;
         database.upsert_package(&package)
     })();
 

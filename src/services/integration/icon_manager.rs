@@ -65,8 +65,7 @@ impl<'a> IconManager<'a> {
             Filetype::AppImage => {
                 #[cfg(target_os = "linux")]
                 {
-                    let squashfs_root =
-                        self.extractor.extract(name, path, message_callback).await?;
+                    let squashfs_root = self.extractor.extract(path, message_callback).await?;
 
                     Self::search_embedded_icon(&squashfs_root, message_callback)
                         .or_else(|| {

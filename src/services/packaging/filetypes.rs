@@ -369,7 +369,7 @@ where
         || workspace.integration.shell_completions
         || add_entry
     {
-        match crate::services::artifact::AppImageExtractor::new() {
+        match crate::services::artifact::AppImageExtractor::new(&package.id) {
             Ok(extractor) => Some(extractor),
             Err(err) => {
                 message!(
@@ -386,10 +386,7 @@ where
     };
 
     let integration_root = if let Some(extractor) = &extractor {
-        match extractor
-            .extract(&package.id, &out_path, message_callback)
-            .await
-        {
+        match extractor.extract(&out_path, message_callback).await {
             Ok(root) => Some(root),
             Err(err) => {
                 message!(
