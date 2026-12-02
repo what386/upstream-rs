@@ -27,11 +27,13 @@ impl AppImageExtractor {
             .duration_since(UNIX_EPOCH)
             .map(|duration| duration.as_nanos())
             .unwrap_or(0);
+
         let mut package_name = filesystem_name(package_id);
         // Leave room in the filename for the process ID and timestamp.
         package_name.truncate(100);
         let extract_cache =
             temp_dir.join(format!("upstream-appimage-{pid}-{package_name}-{nonce}"));
+
         fs::DirBuilder::new()
             .mode(0o700)
             .create(&extract_cache)
@@ -122,6 +124,7 @@ mod tests {
             second.extract(&appimage, &mut on_message).await.unwrap(),
             extracted
         );
+
         drop(second);
         assert!(!extracted.exists());
     }

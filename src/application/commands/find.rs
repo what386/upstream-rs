@@ -50,6 +50,7 @@ pub async fn run(
         .provider_manager
         .install_type_override(&provider, base_url.as_deref())?
         .unwrap_or(InstallType::Release);
+
     if install_type == InstallType::Build
         && (kind.is_some()
             || match_pattern.is_some()
