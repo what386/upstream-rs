@@ -1,8 +1,16 @@
 # Changelog — upstream-cli
 
-*Generated on 2026-11-30*
+*Generated on 2026-12-02*
 
 _Generated on 2026-11-16_
+
+## 2.27.2 — 2026-12-02
+
+### Changes
+
+- feat: find now supports crates-io
+- fix: race in appimage extraction
+
 
 ## 2.27.1 — 2026-11-30
 
