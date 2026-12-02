@@ -1,7 +1,7 @@
 # TODO — upstream-cli
 
 @created: 2026-01-31
-@modified: 2026-11-30
+@modified: 2026-12-02
 
 
 ## Tasks
@@ -14,4 +14,11 @@
 
 - [ ] feat: upstream.patch files to allow users to customize built software
       @created 2026-10-15 19:24
+
+
+## Completed
+
+- [x] feat: find now supports crates-io
+      @created 2026-12-02 01:42
+      @completed 2026-12-02 01:42
 
