@@ -431,7 +431,7 @@ pub enum Commands {
     /// Search repositories interactively and install one
     #[command(long_about = "Search repositories interactively and install one.\n\n\
         Find runs provider search, opens a result picker, then installs the selected \
-        repository through the normal release-asset flow. Defaults to GitHub when provider \
+        package using the provider’s default install method. Defaults to GitHub when provider \
         is omitted.\n\n\
         EXAMPLES:\n  \
         upstream find ripgrep\n  \
@@ -439,7 +439,6 @@ pub enum Commands {
         upstream find cli --language Rust --topic cli\n  \
         upstream find ripgrep -k binary\n  \
         upstream find app -p github --desktop --trust none")]
-    #[command(mut_arg("kind", |arg| arg.default_value("auto")))]
     Find {
         /// Query words
         #[arg(required = true, num_args(1..), value_delimiter = ' ')]
@@ -462,8 +461,8 @@ pub enum Commands {
         desktop_options: DesktopOptions,
 
         /// Trust verification mode for downloaded assets
-        #[arg(long = "trust", value_enum, default_value_t = TrustMode::BestEffort)]
-        trust_mode: TrustMode,
+        #[arg(long = "trust", value_enum)]
+        trust_mode: Option<TrustMode>,
 
         /// Preview install resolution without downloading, installing, or writing metadata
         #[arg(short = 'n', long, default_value_t = false)]

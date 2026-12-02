@@ -280,7 +280,7 @@ impl Cli {
                     pushed_after,
                     include_forks,
                     include_archived,
-                    kind.unwrap_or(Filetype::Auto),
+                    kind,
                     channel,
                     match_pattern,
                     exclude_pattern,

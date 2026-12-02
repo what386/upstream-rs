@@ -145,15 +145,13 @@ pub fn validate(command: &Commands) -> GateResult {
         Commands::Find {
             provider_options,
             search_options,
+            channel,
             ..
         } => {
-            if provider_options.provider == Some(Provider::CratesIo) {
-                return Err(invalid(
-                    "crates.io does not support find's release installation; use `upstream search <query> --provider crates-io` then `upstream build <name> -p crates-io`",
-                ));
-            }
-
             search(provider_options, search_options)?;
+            if let Some(provider) = &provider_options.provider {
+                registry_options(provider, Some(channel), None)?;
+            }
         }
         Commands::Reinstall {
             install_options, ..
@@ -258,9 +256,10 @@ mod tests {
             );
         }
 
+        validate(&parse(&["find", "ripgrep", "-p", "crates-io"]).command).unwrap();
         rejected(
-            &["find", "ripgrep", "--provider", "crates-io"],
-            "upstream search",
+            &["find", "ripgrep", "-p", "crates-io", "--channel", "nightly"],
+            "nightly",
         );
     }
 

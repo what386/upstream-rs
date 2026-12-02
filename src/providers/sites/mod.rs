@@ -15,10 +15,15 @@ pub mod http;
 use crate::models::{
     common::Version,
     provider::{Asset, Release, RepositorySearchFilters, RepositorySearchResult},
+    upstream::InstallType,
 };
 
 #[async_trait(?Send)]
 pub trait ReleaseProvider {
+    fn install_type_override(&self) -> Option<InstallType> {
+        None
+    }
+
     async fn get_source_archive(&self, _slug: &str, _reference: &str) -> Result<Asset> {
         Err(anyhow!(
             "Source archives are not supported for this provider"
@@ -90,6 +95,10 @@ impl<T> ReleaseProvider for &T
 where
     T: ReleaseProvider + ?Sized,
 {
+    fn install_type_override(&self) -> Option<InstallType> {
+        (*self).install_type_override()
+    }
+
     async fn get_source_archive(&self, slug: &str, reference: &str) -> Result<Asset> {
         (*self).get_source_archive(slug, reference).await
     }

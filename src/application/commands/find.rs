@@ -2,11 +2,14 @@ use anyhow::Result;
 use jiff::civil::Date;
 
 use crate::{
-    application::commands::{install, search},
+    application::{
+        commands::{build, install, search},
+        context::CommandContext,
+    },
     models::{
         common::enums::{Channel, Filetype, Provider, TrustMode},
         provider::{RepositorySearchFilters, RepositorySearchResult},
-        upstream::config::AppConfig,
+        upstream::{InstallType, config::AppConfig},
     },
     output,
     utils::static_paths::UpstreamPaths,
@@ -25,12 +28,12 @@ pub async fn run(
     pushed_after: Option<Date>,
     include_forks: bool,
     include_archived: bool,
-    kind: Filetype,
+    kind: Option<Filetype>,
     channel: Channel,
     match_pattern: Option<String>,
     exclude_pattern: Option<String>,
     desktop: Option<bool>,
-    trust_mode: TrustMode,
+    trust_mode: Option<TrustMode>,
     dry_run: bool,
     paths: &UpstreamPaths,
     app_config: &AppConfig,
@@ -39,6 +42,23 @@ pub async fn run(
     if query.is_empty() {
         println!("{}", output::warning("Search query cannot be empty."));
         return Ok(());
+    }
+
+    let provider = provider.unwrap_or(Provider::Github);
+    let context = CommandContext::new(paths, app_config)?;
+    let install_type = context
+        .provider_manager
+        .install_type_override(&provider, base_url.as_deref())?
+        .unwrap_or(InstallType::Release);
+    if install_type == InstallType::Build
+        && (kind.is_some()
+            || match_pattern.is_some()
+            || exclude_pattern.is_some()
+            || trust_mode.is_some())
+    {
+        anyhow::bail!(
+            "--kind, --match, --exclude, and --trust apply only to release-asset installs"
+        );
     }
 
     let search = search::search_repositories(
@@ -55,8 +75,7 @@ pub async fn run(
             include_forks,
             include_archived,
         ),
-        paths,
-        app_config,
+        &context.provider_manager,
     )
     .await?;
 
@@ -66,7 +85,10 @@ pub async fn run(
     }
 
     let choices = SearchChoiceTable::from_results(&search.results, &search.provider);
-    let prompt = format!("Find: '{}' via {}", search.query, search.provider);
+    let mut prompt = format!("Find: '{}' via {}", search.query, search.provider);
+    if install_type == InstallType::Build {
+        prompt.push_str(" (build from source)");
+    }
 
     let Some(selected) = output::select_from_table(prompt, &choices.headers, &choices.rows)? else {
         println!("{}", output::warning("Cancelled"));
@@ -79,9 +101,27 @@ pub async fn run(
         output::title(format!("Selected {}", result.repo_slug))
     );
 
+    if install_type == InstallType::Build {
+        return build::run(
+            result.repo_slug.clone(),
+            None,
+            None,
+            None,
+            Some(search.provider),
+            search.base_url,
+            channel,
+            desktop,
+            None,
+            dry_run,
+            paths,
+            app_config,
+        )
+        .await;
+    }
+
     install::run(
         result.repo_slug.clone(),
-        kind,
+        kind.unwrap_or(Filetype::Auto),
         None,
         None,
         Some(search.provider),
@@ -90,7 +130,7 @@ pub async fn run(
         match_pattern,
         exclude_pattern,
         desktop,
-        trust_mode,
+        trust_mode.unwrap_or(TrustMode::BestEffort),
         dry_run,
         paths,
         app_config,

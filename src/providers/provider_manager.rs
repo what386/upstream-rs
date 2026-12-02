@@ -8,7 +8,7 @@ use crate::models::common::{
     enums::{Channel, Provider},
 };
 use crate::models::provider::{Asset, Release, RepositorySearchFilters, RepositorySearchResult};
-use crate::models::upstream::{Package, config::DownloadConfig};
+use crate::models::upstream::{InstallType, Package, config::DownloadConfig};
 use crate::providers::assets::{AssetCandidate, AssetSelector};
 use crate::providers::sites::ReleaseProvider;
 use crate::providers::sites::appimagehub::{AppImageHubAdapter, AppImageHubClient};
@@ -445,6 +445,16 @@ impl ProviderManager {
     ) -> Result<Release> {
         let resolved = self.resolve_provider(provider, base_url)?;
         resolved.get_release_by_tag(slug, tag).await
+    }
+
+    pub fn install_type_override(
+        &self,
+        provider: &Provider,
+        base_url: Option<&str>,
+    ) -> Result<Option<InstallType>> {
+        Ok(self
+            .resolve_provider(provider, base_url)?
+            .install_type_override())
     }
 
     pub async fn search_repositories(

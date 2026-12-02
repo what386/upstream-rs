@@ -11,6 +11,7 @@ use crate::{
     },
     output,
     output::pager,
+    providers::provider_manager::ProviderManager,
     utils::{human_units, static_paths::UpstreamPaths},
 };
 use std::fmt::Write as _;
@@ -52,8 +53,16 @@ pub async fn run(
         include_archived,
     );
 
-    let search =
-        search_repositories(query, provider, base_url, limit, filters, paths, app_config).await?;
+    let context = CommandContext::new(paths, app_config)?;
+    let search = search_repositories(
+        query,
+        provider.unwrap_or(Provider::Github),
+        base_url,
+        limit,
+        filters,
+        &context.provider_manager,
+    )
+    .await?;
 
     let query = search.query;
     let effective_provider = search.provider;
@@ -112,23 +121,18 @@ pub async fn run(
 
 pub async fn search_repositories(
     query: String,
-    provider: Option<Provider>,
+    provider: Provider,
     base_url: Option<String>,
     limit: u32,
     filters: RepositorySearchFilters,
-    paths: &UpstreamPaths,
-    app_config: &AppConfig,
+    provider_manager: &ProviderManager,
 ) -> Result<SearchResults> {
-    let context = CommandContext::new(paths, app_config)?;
-    let effective_provider = provider.unwrap_or(Provider::Github);
-
     let effective_limit = limit.max(1);
 
-    let results = context
-        .provider_manager
+    let results = provider_manager
         .search_repositories(
             &query,
-            &effective_provider,
+            &provider,
             Some(effective_limit),
             &filters,
             base_url.as_deref(),
@@ -137,7 +141,7 @@ pub async fn search_repositories(
 
     Ok(SearchResults {
         query,
-        provider: effective_provider,
+        provider,
         base_url,
         limit: effective_limit,
         filters,

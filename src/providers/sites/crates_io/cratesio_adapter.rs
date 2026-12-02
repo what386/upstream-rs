@@ -8,6 +8,7 @@ use crate::{
         provider::{
             Asset, Release, RepositorySearchFilters, RepositorySearchResult, SearchMetadataValue,
         },
+        upstream::InstallType,
     },
     providers::sites::ReleaseProvider,
 };
@@ -93,6 +94,10 @@ impl CratesIoAdapter {
 
 #[async_trait(?Send)]
 impl ReleaseProvider for CratesIoAdapter {
+    fn install_type_override(&self) -> Option<InstallType> {
+        Some(InstallType::Build)
+    }
+
     async fn get_source_archive(&self, name: &str, version: &str) -> Result<Asset> {
         let name = crate_name(name)?;
         let entry = self.version(&name, version).await?;
