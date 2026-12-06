@@ -447,6 +447,7 @@ impl<'a> UpgradeOperation<'a> {
                     if err.is::<IncompleteRecovery>() {
                         error.push_str(" (recovery incomplete)");
                     }
+
                     UpgradePackageResult::Failed { error }
                 }
             };

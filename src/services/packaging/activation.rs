@@ -75,6 +75,7 @@ impl PreparedInstall {
                 "Prepared executable '{}' has an empty command alias",
                 executable.path.display()
             );
+
             executable.path = self.remap_path(paths, &executable.path)?;
         }
 
@@ -1117,6 +1118,7 @@ mod tests {
             Provider::Github,
             None,
         );
+
         previous.install_path = Some(install_path.clone());
         let backup = ReplacementBackup::new(previous, install_path, root.join("tool.old")).unwrap();
         let failure =
@@ -1135,6 +1137,7 @@ mod tests {
             crate::output::error_summary(&err),
             "Runtime link is blocked — Could not activate command"
         );
+
         assert!(format!("{err:#}").contains("failed to restore active package"));
     }
 

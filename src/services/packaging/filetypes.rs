@@ -655,6 +655,7 @@ mod tests {
             "aarch64" => "x86_64",
             _ => return,
         };
+
         let root = test_support::temp_root("upstream-archive-commands", "appledouble");
         fs::create_dir_all(&root).unwrap();
         let mut package = package();
@@ -676,6 +677,7 @@ mod tests {
             header.set_mode(0o755);
             archive.append_data(&mut header, name, data).unwrap();
         }
+
         archive.into_inner().unwrap().finish().unwrap();
 
         let installed = super::handle_archive(

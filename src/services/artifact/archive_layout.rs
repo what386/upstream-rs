@@ -26,6 +26,7 @@ pub fn select_nested_archive_root(
         .file_name()
         .and_then(|name| name.to_str())
         .and_then(parse_os);
+
     let mut candidates = fs::read_dir(extracted_path)
         .ok()?
         .flatten()
