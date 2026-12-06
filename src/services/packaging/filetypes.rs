@@ -645,6 +645,58 @@ mod tests {
     }
 
     #[test]
+    fn archive_selects_host_command_with_appledouble_sidecars() {
+        use crate::{services::packaging::staging::InstallWorkspace, utils::test_support};
+        use flate2::{Compression, write::GzEncoder};
+
+        let host = std::env::consts::ARCH;
+        let other = match host {
+            "x86_64" => "aarch64",
+            "aarch64" => "x86_64",
+            _ => return,
+        };
+        let root = test_support::temp_root("upstream-archive-commands", "appledouble");
+        fs::create_dir_all(&root).unwrap();
+        let mut package = package();
+        package.filetype = Filetype::Archive;
+        package.repo_slug = "owner/tool".to_string();
+        let paths = test_support::upstream_paths(&root);
+        let workspace = InstallWorkspace::new(&paths, &package.id).unwrap();
+        let path = root.join("tool-2.0.0-linux.tar.gz");
+        let compressed = GzEncoder::new(fs::File::create(&path).unwrap(), Compression::default());
+        let mut archive = tar::Builder::new(compressed);
+        for (name, data) in [
+            ("._tool-linux".to_string(), b"metadata".as_slice()),
+            (format!("tool-linux/{host}/._tool"), b"metadata"),
+            (format!("tool-linux/{host}/tool"), b"host binary"),
+            (format!("tool-linux/{other}/tool"), b"other binary"),
+        ] {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(data.len() as u64);
+            header.set_mode(0o755);
+            archive.append_data(&mut header, name, data).unwrap();
+        }
+        archive.into_inner().unwrap().finish().unwrap();
+
+        let installed = super::handle_archive(
+            &workspace,
+            &path,
+            &root.join("extract"),
+            package,
+            &mut None::<fn(&str)>,
+            &mut |_, _| {},
+        )
+        .unwrap();
+
+        assert_eq!(installed.executables.len(), 1);
+        let executable = &installed.executables[0];
+        assert_eq!(executable.name, "tool");
+        assert_eq!(fs::read(&executable.path).unwrap(), b"host binary");
+        drop(workspace);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn archive_registers_commands_and_keeps_installation_scripts_in_the_payload() {
         use crate::{services::packaging::staging::InstallWorkspace, utils::test_support};
         use std::io::Write;

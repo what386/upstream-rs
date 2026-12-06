@@ -70,6 +70,11 @@ impl PreparedInstall {
             .map(|path| self.remap_path(paths, path))
             .transpose()?;
         for executable in &mut package.executables {
+            anyhow::ensure!(
+                !executable.name.trim().is_empty(),
+                "Prepared executable '{}' has an empty command alias",
+                executable.path.display()
+            );
             executable.path = self.remap_path(paths, &executable.path)?;
         }
 
@@ -242,6 +247,25 @@ pub struct ReplacementBackup {
     integration_destinations: Vec<PathBuf>,
     moved_integrations: Vec<(PathBuf, PathBuf)>,
     runtime_link_activated: bool,
+}
+
+#[derive(Debug)]
+pub(crate) struct IncompleteRecovery {
+    action: &'static str,
+    package: String,
+    errors: Vec<String>,
+}
+
+impl std::fmt::Display for IncompleteRecovery {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} for '{}' (recovery incomplete): {}",
+            self.action,
+            self.package,
+            self.errors.join("; ")
+        )
+    }
 }
 
 impl ReplacementBackup {
@@ -943,16 +967,16 @@ impl<'a> PackageActivator<'a> {
         if !errors.is_empty() {
             tracing::error!(
                 recovery_errors = errors.len(),
+                details = ?errors,
                 elapsed_ms = started.elapsed().as_millis() as u64,
                 "Previous package restoration incomplete"
             );
 
-            return Err(anyhow!(
-                "{} for '{}': {failure:#}. Recovery encountered: {}",
-                failure_context,
-                backup.previous_package.id,
-                errors.join("; ")
-            ));
+            return Err(failure).context(IncompleteRecovery {
+                action: failure_context,
+                package: backup.previous_package.id,
+                errors,
+            });
         }
 
         tracing::info!(
@@ -1065,7 +1089,9 @@ impl<'a> PackageActivator<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{InstallWorkspace, PackageActivator, PreparedInstall};
+    use super::{
+        IncompleteRecovery, InstallWorkspace, PackageActivator, PreparedInstall, ReplacementBackup,
+    };
     use crate::{
         models::{
             common::enums::{Channel, Filetype, Provider},
@@ -1075,6 +1101,42 @@ mod tests {
         utils::test_support,
     };
     use std::fs;
+
+    #[test]
+    fn incomplete_recovery_keeps_the_activation_cause_and_recovery_details() {
+        let root = test_support::temp_root("upstream-package-replacement-test", "missing-backup");
+        let paths = test_support::upstream_paths(&root);
+        let install_path = paths.install.binaries_dir.join("tool");
+        let mut previous = Package::with_defaults(
+            "tool".into(),
+            "owner/tool".into(),
+            Filetype::Binary,
+            None,
+            None,
+            Channel::Stable,
+            Provider::Github,
+            None,
+        );
+        previous.install_path = Some(install_path.clone());
+        let backup = ReplacementBackup::new(previous, install_path, root.join("tool.old")).unwrap();
+        let failure =
+            anyhow::anyhow!("Runtime link is blocked").context("Could not activate command");
+
+        let result: anyhow::Result<()> = PackageActivator::new(&paths).restore_after_failure(
+            backup,
+            failure,
+            "Replacement failed",
+            &mut None::<fn(&str)>,
+        );
+
+        let err = result.unwrap_err();
+        assert!(err.is::<IncompleteRecovery>());
+        assert_eq!(
+            crate::output::error_summary(&err),
+            "Runtime link is blocked — Could not activate command"
+        );
+        assert!(format!("{err:#}").contains("failed to restore active package"));
+    }
 
     #[cfg(target_os = "linux")]
     #[tokio::test]

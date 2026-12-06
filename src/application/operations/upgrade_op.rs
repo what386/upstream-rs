@@ -8,8 +8,8 @@ use crate::{
     providers::provider_manager::ProviderManager,
     services::{
         packaging::{
-            PackageActivator, PackageChecker, PackageInstaller, PackageProgressEvent,
-            PackageUpgrader, ResolvedUpgradeTarget, disk_impact::DiskImpact,
+            IncompleteRecovery, PackageActivator, PackageChecker, PackageInstaller,
+            PackageProgressEvent, PackageUpgrader, ResolvedUpgradeTarget, disk_impact::DiskImpact,
         },
         trust::TrustedSignatureKeys,
     },
@@ -443,9 +443,11 @@ impl<'a> UpgradeOperation<'a> {
                         );
                     }
 
-                    UpgradePackageResult::Failed {
-                        error: output::error_summary(&err),
+                    let mut error = output::error_summary(&err);
+                    if err.is::<IncompleteRecovery>() {
+                        error.push_str(" (recovery incomplete)");
                     }
+                    UpgradePackageResult::Failed { error }
                 }
             };
 

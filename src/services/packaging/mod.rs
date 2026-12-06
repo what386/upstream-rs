@@ -102,6 +102,7 @@ impl InstallPlan {
     }
 }
 
+pub(crate) use activation::IncompleteRecovery;
 pub use activation::{PackageActivator, PendingReplacement, PreparedInstall};
 pub use checker::PackageChecker;
 pub use installer::PackageInstaller;
