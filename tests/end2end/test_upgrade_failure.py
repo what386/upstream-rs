@@ -3,11 +3,12 @@
 
 from __future__ import annotations
 
-from tests.framework.commands import run_upstream, run_upstream_json
-from tests.framework.environment import reset_fakehome
+import json
 import os
 import unittest
 
+from tests.framework.commands import run_upstream, run_upstream_json
+from tests.framework.environment import FAKEHOME, reset_fakehome
 from tests.framework.packages import assert_executable_version, package_from_list, package_path
 from tests.framework.server import PACKAGE, Server, write_release_page, write_upgrade_fixtures
 
@@ -32,8 +33,29 @@ def scenario() -> None:
         assert_working(old)
 
         write_release_page(server, 2)
-        result = run_upstream("upgrade", package_id, "--yes", "--trust", "none")
-        assert "failed" in result.stdout.lower(), result.stdout
+        log_path = FAKEHOME / ".upstream" / "upstream.log"
+        for packages in ((package_id,), ()):
+            before = len(log_path.read_text(encoding="utf-8").splitlines())
+            result = run_upstream("upgrade", *packages, "--yes", "--trust", "none")
+            assert "0 upgraded, 1 failed" in result.stdout, result.stdout
+            assert list((FAKEHOME / ".upstream" / "temp").iterdir()) == []
+
+            events = [
+                json.loads(line)
+                for line in log_path.read_text(encoding="utf-8").splitlines()[before:]
+            ]
+            failures = [
+                event
+                for event in events
+                if event["level"] == "ERROR"
+                and package_id in (event["fields"].get("package"), event["fields"].get("subject"))
+            ]
+            assert len(failures) == 1, events
+            failure = failures[0]
+            assert failure["fields"]["message"] == "Package upgrade failed", failure
+            assert failure["fields"]["package"] == package_id, failure
+            assert failure["fields"]["to_version"] == "2.0.0", failure
+            assert "archive" in failure["fields"]["error"].lower(), failure
 
         restored = run_upstream_json("info", package_id)
         assert restored["version"] == {
@@ -62,6 +84,24 @@ def assert_working(package: dict[str, object]) -> None:
 class EndToEndUpgradeFailureTests(unittest.TestCase):
     def test_failed_upgrade_restores_previous_install(self) -> None:
         scenario()
+
+    def test_update_cache_write_failure_is_logged_without_failing_check(self) -> None:
+        reset_fakehome()
+        data_dir = FAKEHOME / ".upstream"
+        (data_dir / "cache" / "updates" / "available.json").mkdir(parents=True)
+
+        result = run_upstream("upgrade", "--check", "--json")
+
+        self.assertEqual(json.loads(result.stdout), [])
+        self.assertIn("could not save update cache", result.stderr)
+        events = [
+            json.loads(line)
+            for line in (data_dir / "upstream.log").read_text(encoding="utf-8").splitlines()
+        ]
+        warnings = [e for e in events if e["fields"]["message"] == "Could not save update cache"]
+        self.assertEqual(len(warnings), 1, events)
+        self.assertEqual(warnings[0]["level"], "WARN")
+        self.assertIn("available.json", warnings[0]["fields"]["error"])
 
 
 if __name__ == "__main__":

@@ -102,6 +102,31 @@ class HttpTests(unittest.TestCase):
         self.assertIn("2.1.0", checks[0]["latest"])
         self.assertFalse(any(r["path"] == f"{api}/latest" for r in self.server.requests()))
 
+    def test_update_check_logs_package_and_provider_error_in_each_output_mode(self) -> None:
+        endpoint = "/api/v1/repos/owner/tool/releases/latest"
+        self.server.write_bytes("tool.bin", b"old binary")
+        self.server.routes(self.json_route(endpoint, self.release("v1.0.0")))
+        self.install("owner/tool", "--provider", "gitea", "--base-url", self.server.base_url)
+        self.server.routes(self.route(endpoint, status=503))
+        log_path = FAKEHOME / ".upstream" / "upstream.log"
+
+        for flags in ((), ("--json",), ("--machine-readable",)):
+            with self.subTest(flags=flags):
+                before = len(log_path.read_text(encoding="utf-8").splitlines())
+                result = run_upstream_result("upgrade", "tool", "--check", *flags)
+                self.assertNotEqual(result.returncode, 0)
+                events = [
+                    json.loads(line)
+                    for line in log_path.read_text(encoding="utf-8").splitlines()[before:]
+                ]
+                errors = [e for e in events if e["fields"]["message"] == "Package update check failed"]
+                self.assertEqual(len(errors), 1, events)
+                self.assertEqual(errors[0]["level"], "ERROR")
+                fields = errors[0]["fields"]
+                self.assertEqual(fields["package"], "gitea:owner/tool")
+                self.assertEqual(fields["provider"].lower(), "gitea")
+                self.assertIn("503", fields["error"])
+
     def test_download_parallel_ranges_and_ignored_range_fallback(self) -> None:
         run_upstream("config", "set", "download.low_threshold_mb=0", "download.high_threshold_mb=0",
                      "download.low_threads=2", "download.high_threads=4")

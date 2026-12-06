@@ -8,7 +8,7 @@ import os
 import unittest
 
 from tests.framework.commands import run_upstream, run_upstream_json, start_upstream
-from tests.framework.environment import reset_fakehome
+from tests.framework.environment import FAKEHOME, reset_fakehome
 from tests.framework.packages import assert_executable_version, package_from_list, package_path
 from tests.framework.server import PACKAGE, Server, write_release_page, write_upgrade_fixtures
 
@@ -38,6 +38,7 @@ def scenario() -> None:
         process.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT)
         stdout, stderr = process.communicate(timeout=30)
         assert process.returncode == 130, (process.returncode, stdout, stderr)
+        assert list((FAKEHOME / ".upstream" / "temp").iterdir()) == []
 
         restored = run_upstream_json("info", package_id)
         assert restored["version"] == {
