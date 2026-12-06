@@ -1023,6 +1023,7 @@ mod tests {
             extract_cache,
             download_cache: download_cache.clone(),
         };
+
         let subscriber = tracing_subscriber::fmt()
             .json()
             .with_writer(fs::File::create(&log_path).unwrap())
@@ -1037,10 +1038,12 @@ mod tests {
             event["fields"]["message"],
             "Could not remove installer cache"
         );
+
         assert_eq!(
             event["fields"]["path"],
             root.join("extracts").to_str().unwrap()
         );
+
         assert!(!download_cache.exists());
         fs::remove_dir_all(root).unwrap();
     }

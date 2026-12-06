@@ -1023,6 +1023,7 @@ impl<'a> PackageActivator<'a> {
                     error = %format_args!("{error:#}"),
                     "Could not remove transient replacement snapshot"
                 );
+
                 eprintln!(
                     "Replacement succeeded, but transient snapshot couldn't be removed: '{}'. Run `upstream doctor --fix` after the conflicting process exits.",
                     backup_dir.display()

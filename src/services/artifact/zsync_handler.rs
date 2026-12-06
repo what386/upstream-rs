@@ -90,10 +90,12 @@ where
     let name = Path::new(&asset.name)
         .file_name()
         .ok_or_else(|| anyhow!("Selected asset '{}' has no filename", asset.name))?;
+
     let root = temp_dir.join(format!(
         "upstream-zsync-{}-{nonce}",
         filesystem_name(&package.id)
     ));
+
     fs::create_dir_all(temp_dir)?;
     fs::create_dir(&root)
         .with_context(|| format!("Failed to create zsync workspace '{}'", root.display()))?;
@@ -102,6 +104,7 @@ where
         path: root.join(name),
         root,
     };
+
     fs::create_dir(&updated.cache).with_context(|| {
         format!(
             "Failed to create zsync cache directory '{}'",

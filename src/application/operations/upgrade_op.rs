@@ -185,6 +185,7 @@ impl<'a> UpgradeOperation<'a> {
                             "Package update check failed"
                         );
                     }
+
                     UpdateCheckRow {
                         name: pkg.id,
                         channel: Some(pkg.channel),
@@ -441,11 +442,13 @@ impl<'a> UpgradeOperation<'a> {
                             "Package upgrade failed"
                         );
                     }
+
                     UpgradePackageResult::Failed {
                         error: output::error_summary(&err),
                     }
                 }
             };
+
             emit_progress(
                 &progress_callback,
                 UpgradeProgressEvent::Complete { name, result },

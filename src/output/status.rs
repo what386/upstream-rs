@@ -109,6 +109,7 @@ pub fn error_summary_with_limit(err: &anyhow::Error, context_budget: usize) -> S
             .find(|line| !line.is_empty())
             .map(str::to_owned)
     });
+
     let Some(root) = messages.next() else {
         return "Unknown error".to_owned();
     };
