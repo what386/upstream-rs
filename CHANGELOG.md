@@ -4,6 +4,14 @@
 
 _Generated on 2026-11-16_
 
+## 2.27.5 — 2026-12-06
+
+### Changes
+
+- fix: ignore appledouble filetypes on install
+- fix: error rows shorten properly
+
+
 ## 2.27.4 — 2026-12-06
 
 ### Changes
