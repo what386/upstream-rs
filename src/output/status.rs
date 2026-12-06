@@ -1,5 +1,5 @@
 use console::{StyledObject, style};
-use std::{collections::HashSet, fmt};
+use std::fmt;
 
 const STATUS_CELL_WIDTH: usize = 7;
 const STATUS_SUBJECT_MARGIN: usize = 3;
@@ -90,60 +90,37 @@ pub fn summary_line(status: Status, detail: impl fmt::Display) {
     println!("{} {}", status_cell(status), detail);
 }
 
-const ERROR_SUMMARY_MAX_CHARS: usize = 160;
+const ERROR_SUMMARY_CONTEXT_BUDGET: usize = 160;
 
 pub fn error_summary(err: &anyhow::Error) -> String {
-    error_summary_with_limit(err, ERROR_SUMMARY_MAX_CHARS)
+    error_summary_with_limit(err, ERROR_SUMMARY_CONTEXT_BUDGET)
 }
 
-pub fn error_summary_with_limit(err: &anyhow::Error, max: usize) -> String {
-    let mut seen = HashSet::new();
-    let mut parts = Vec::new();
-    for message in err.chain().map(std::string::ToString::to_string) {
-        if seen.insert(message.clone()) {
-            parts.push(message);
-        }
-    }
+/// Summarize an error for one terminal row. The budget controls whether to
+/// include context. Always keep the full first nonempty line of the cause.
+pub fn error_summary_with_limit(err: &anyhow::Error, context_budget: usize) -> String {
+    const SEPARATOR: &str = " — ";
 
-    let Some(root) = parts.last() else {
-        return truncate_for_error(&err.to_string(), max);
+    let mut messages = err.chain().rev().filter_map(|cause| {
+        cause
+            .to_string()
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .map(str::to_owned)
+    });
+    let Some(root) = messages.next() else {
+        return "Unknown error".to_owned();
     };
 
-    let Some(parent) = parts.iter().rev().nth(1) else {
-        return truncate_for_error(root, max);
-    };
-
-    let value = format!("{parent}: {root}");
-    if value.chars().count() <= max {
-        return value;
+    if let Some(parent) = messages.find(|message| message != &root)
+        && root.chars().count() + SEPARATOR.chars().count() + parent.chars().count()
+            <= context_budget
+    {
+        return format!("{root}{SEPARATOR}{parent}");
     }
 
-    let root_len = root.chars().count();
-    if root_len.saturating_add(2) >= max {
-        return truncate_for_error(root, max);
-    }
-
-    let parent_max = max - root_len - 2;
-    format!("{}: {}", truncate_for_error(parent, parent_max), root)
-}
-
-fn truncate_for_error(value: &str, max: usize) -> String {
-    let char_count = value.chars().count();
-    if char_count <= max {
-        return value.to_string();
-    }
-
-    if max <= 3 {
-        return ".".repeat(max);
-    }
-
-    let mut out = String::new();
-    for ch in value.chars().take(max - 3) {
-        out.push(ch);
-    }
-
-    out.push_str("...");
-    out
+    root
 }
 
 fn status_label_text(status: Status) -> &'static str {
@@ -216,12 +193,12 @@ mod tests {
     }
 
     #[test]
-    fn error_summary_returns_parent_and_root_cause() {
+    fn error_summary_puts_root_cause_before_parent() {
         let err = anyhow::anyhow!("os error 5")
             .context("file does not exist")
             .context("Failed to install archive");
 
-        assert_eq!(error_summary(&err), "file does not exist: os error 5");
+        assert_eq!(error_summary(&err), "os error 5 — file does not exist");
     }
 
     #[test]
@@ -233,30 +210,40 @@ mod tests {
 
         assert_eq!(
             error_summary(&err),
-            "Failed to move extracted directory: Access is denied. (os error 5)"
+            "Access is denied. (os error 5) — Failed to move extracted directory"
         );
     }
 
     #[test]
-    fn error_summary_truncates_parent_before_root() {
+    fn error_summary_omits_parent_if_it_cannot_fit_whole() {
         let err = anyhow::anyhow!("Access is denied. (os error 5)")
             .context("Failed to move extracted directory from a very long source path")
             .context("Failed to install archive");
 
         let formatted = super::error_summary_with_limit(&err, 52);
 
-        assert!(formatted.ends_with(": Access is denied. (os error 5)"));
-        assert!(formatted.starts_with("Failed to move"));
-        assert!(formatted.contains("...: Access is denied"));
-        assert!(formatted.chars().count() <= 52);
+        assert_eq!(formatted, "Access is denied. (os error 5)");
     }
 
     #[test]
-    fn error_summary_truncates_root_when_root_is_too_long() {
-        let err = anyhow::anyhow!("this root cause is too long to fit").context("context");
+    fn error_summary_keeps_long_root_intact() {
+        let err =
+            anyhow::anyhow!("Server rejected the request with HTTP 503").context("Download failed");
 
         let formatted = super::error_summary_with_limit(&err, 12);
 
-        assert_eq!(formatted, "this root...");
+        assert_eq!(formatted, "Server rejected the request with HTTP 503");
+    }
+
+    #[test]
+    fn error_summary_keeps_one_line_and_skips_duplicate_context() {
+        let err = anyhow::anyhow!("\nInvalid archive header\nParser diagnostics")
+            .context("Invalid archive header")
+            .context("Could not extract the release\nArchive metadata");
+
+        assert_eq!(
+            error_summary(&err),
+            "Invalid archive header — Could not extract the release"
+        );
     }
 }
