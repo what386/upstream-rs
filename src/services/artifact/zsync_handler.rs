@@ -13,7 +13,7 @@ use crate::{
         provider::{Asset, Release},
         upstream::Package,
     },
-    providers::provider_manager::ProviderManager,
+    providers::{assets::filenames::filesystem_name, provider_manager::ProviderManager},
 };
 
 #[derive(Debug)]
@@ -47,7 +47,11 @@ impl UpdatedAsset {
 
 impl Drop for UpdatedAsset {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
+        if let Err(error) = fs::remove_dir_all(&self.root)
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            tracing::warn!(path = %self.root.display(), %error, "Failed to remove zsync workspace");
+        }
     }
 }
 
@@ -83,34 +87,41 @@ where
         .map(|d| d.as_nanos())
         .unwrap_or(0);
 
-    let root = temp_dir.join(format!("upstream-zsync-{}-{nonce}", package.id));
-    let cache = root.join("downloads");
-    fs::create_dir_all(&cache).with_context(|| {
+    let name = Path::new(&asset.name)
+        .file_name()
+        .ok_or_else(|| anyhow!("Selected asset '{}' has no filename", asset.name))?;
+    let root = temp_dir.join(format!(
+        "upstream-zsync-{}-{nonce}",
+        filesystem_name(&package.id)
+    ));
+    fs::create_dir_all(temp_dir)?;
+    fs::create_dir(&root)
+        .with_context(|| format!("Failed to create zsync workspace '{}'", root.display()))?;
+    let updated = UpdatedAsset {
+        cache: root.join("downloads"),
+        path: root.join(name),
+        root,
+    };
+    fs::create_dir(&updated.cache).with_context(|| {
         format!(
             "Failed to create zsync cache directory '{}'",
-            cache.display()
+            updated.cache.display()
         )
     })?;
-    let path = root.join(
-        Path::new(&asset.name)
-            .file_name()
-            .ok_or_else(|| anyhow!("Selected asset '{}' has no filename", asset.name))?,
-    );
 
     if let Err(error) = update_selected_asset(
         package,
         release,
         asset,
         provider_manager,
-        &cache,
+        updated.cache(),
         seed_path,
-        &path,
+        updated.path(),
         message_callback.as_mut(),
         progress_callback,
     )
     .await
     {
-        let _ = fs::remove_dir_all(&root);
         if error.is::<ZsyncNotFound>() {
             return Ok(None);
         }
@@ -118,7 +129,7 @@ where
         return Err(error).with_context(|| format!("Failed to update '{}' via zsync", package.id));
     }
 
-    Ok(Some(UpdatedAsset { root, cache, path }))
+    Ok(Some(updated))
 }
 
 macro_rules! message {
@@ -494,7 +505,7 @@ mod tests {
         };
 
         let package = crate::models::upstream::Package::with_defaults(
-            "tool".into(),
+            "github:owner/tool".into(),
             "owner/tool".into(),
             target.filetype,
             None,
