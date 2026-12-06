@@ -83,6 +83,7 @@ fn is_installation_script(path: &Path, preferred_name: &str) -> bool {
     let Some(filename) = path.file_name().and_then(|name| name.to_str()) else {
         return false;
     };
+
     let stem = path.file_stem().and_then(|name| name.to_str());
     if filename.eq_ignore_ascii_case(preferred_name)
         || stem.is_some_and(|name| name.eq_ignore_ascii_case(preferred_name))
@@ -105,6 +106,7 @@ fn is_installation_script(path: &Path, preferred_name: &str) -> bool {
                 "sh" | "bash" | "zsh" | "fish" | "bat" | "cmd" | "ps1"
             )
         });
+
     has_script_extension || (path.is_file() && executable_header_score(path) == Some(SCRIPT_SCORE))
 }
 
@@ -314,6 +316,7 @@ mod tests {
                 }
             ]
         );
+
         assert!(
             find_executable_candidates(&root, "install-tool")
                 .iter()

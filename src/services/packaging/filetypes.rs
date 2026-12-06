@@ -213,6 +213,7 @@ fn discover_archive_executables_with(
         preferred_name,
         previous_executables,
     );
+
     if !reused.is_empty() {
         return Ok(reused);
     }
@@ -668,6 +669,7 @@ mod tests {
             zip.start_file(name, options).unwrap();
             zip.write_all(contents).unwrap();
         }
+
         zip.finish().unwrap();
 
         let installed = super::handle_archive(
@@ -685,6 +687,7 @@ mod tests {
             .iter()
             .map(|cmd| cmd.name.as_str())
             .collect();
+
         names.sort_unstable();
         assert_eq!(names, ["tool", "tool-report"]);
         let payload = installed.install_path.unwrap();
