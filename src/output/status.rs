@@ -60,6 +60,15 @@ pub fn status_line_text_with_width(
         }
     }
 
+    format_status_line(status, &subject, &detail, subject_width)
+}
+
+pub(crate) fn format_status_line(
+    status: Status,
+    subject: &str,
+    detail: &str,
+    subject_width: usize,
+) -> String {
     format!(
         "{} {:<subject_width$} {}",
         status_cell(status),

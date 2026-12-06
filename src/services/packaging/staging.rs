@@ -1,5 +1,5 @@
 use std::{
-    fs,
+    fs, io,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -51,25 +51,34 @@ impl InstallWorkspace {
             .tmp_dir
             .join(format!("{}-{nonce}", filesystem_name(package_name)));
 
-        let appimages_dir = root.join("appimages");
-        let binaries_dir = root.join("binaries");
-        let archives_dir = root.join("archives");
-        let completions = CompletionPaths::under(&root.join("completions"));
-        let desktop_dir = root.join("desktop");
-        let icons_dir = root.join("icons");
-        let units_dir = root.join("units");
+        fs::create_dir_all(&paths.install.tmp_dir)?;
+        fs::create_dir(&root)
+            .with_context(|| format!("Failed to create install workspace '{}'", root.display()))?;
+        let workspace = Self {
+            integration,
+            appimages_dir: root.join("appimages"),
+            binaries_dir: root.join("binaries"),
+            archives_dir: root.join("archives"),
+            completions: CompletionPaths::under(&root.join("completions")),
+            desktop_dir: root.join("desktop"),
+            icons_dir: root.join("icons"),
+            units_dir: root.join("units"),
+            root,
+            previous_executables: Vec::new(),
+            executable_selector: None,
+        };
 
         for path in [
-            &appimages_dir,
-            &binaries_dir,
-            &archives_dir,
-            &completions.bash_dir,
-            &completions.fish_dir,
-            &completions.zsh_dir,
-            &completions.nushell_dir,
-            &desktop_dir,
-            &icons_dir,
-            &units_dir,
+            &workspace.appimages_dir,
+            &workspace.binaries_dir,
+            &workspace.archives_dir,
+            &workspace.completions.bash_dir,
+            &workspace.completions.fish_dir,
+            &workspace.completions.zsh_dir,
+            &workspace.completions.nushell_dir,
+            &workspace.desktop_dir,
+            &workspace.icons_dir,
+            &workspace.units_dir,
         ] {
             fs::create_dir_all(path).with_context(|| {
                 format!(
@@ -79,19 +88,7 @@ impl InstallWorkspace {
             })?;
         }
 
-        Ok(Self {
-            root,
-            integration,
-            appimages_dir,
-            binaries_dir,
-            archives_dir,
-            completions,
-            desktop_dir,
-            icons_dir,
-            units_dir,
-            previous_executables: Vec::new(),
-            executable_selector: None,
-        })
+        Ok(workspace)
     }
 
     /// Carry installed command paths into preparation before the upgrader
@@ -149,6 +146,10 @@ impl InstallWorkspace {
 
 impl Drop for InstallWorkspace {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
+        if let Err(error) = fs::remove_dir_all(&self.root)
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            tracing::warn!(path = %self.root.display(), %error, "Failed to remove install workspace");
+        }
     }
 }

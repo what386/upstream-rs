@@ -17,6 +17,7 @@ pub use prompt::{
 };
 pub use search_table::{SearchTable, SearchTableRow};
 pub use status::error_summary_with_limit;
+pub(crate) use status::format_status_line;
 pub use status::{
     Status, error_summary, status_cell, status_label, status_line, status_line_text,
     status_line_text_with_width, status_subject_width, summary_line,

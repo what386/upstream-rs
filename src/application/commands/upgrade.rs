@@ -334,10 +334,10 @@ pub async fn run(
 
                         row
                     }
-                    UpgradePackageResult::Failed { error } => output::status_line_text_with_width(
+                    UpgradePackageResult::Failed { error } => output::format_status_line(
                         Status::Fail,
                         &name,
-                        error,
+                        &error,
                         completion_subject_width,
                     ),
                 };
@@ -725,6 +725,7 @@ fn persist_check_cache(paths: &UpstreamPaths, rows: &[UpdateCheckRow]) -> Result
     })();
 
     if let Err(error) = result {
+        tracing::warn!(error = %format_args!("{error:#}"), "Could not save update cache");
         eprintln!("Warning: could not save update cache: {error:#}");
     }
 

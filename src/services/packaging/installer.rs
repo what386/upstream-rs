@@ -28,7 +28,7 @@ use crate::{
 use anyhow::{Context, Result, anyhow};
 use console::style;
 use std::{
-    fs,
+    fs, io,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -985,8 +985,13 @@ impl<'a> PackageInstaller<'a> {
 
 impl<'a> Drop for PackageInstaller<'a> {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.extract_cache);
-        let _ = fs::remove_dir_all(&self.download_cache);
+        for path in [&self.extract_cache, &self.download_cache] {
+            if let Err(error) = fs::remove_dir_all(path)
+                && error.kind() != io::ErrorKind::NotFound
+            {
+                tracing::warn!(path = %path.display(), %error, "Could not remove installer cache");
+            }
+        }
     }
 }
 
@@ -999,6 +1004,46 @@ mod tests {
     use crate::services::artifact::archive_layout;
     use crate::utils::test_support;
     use std::fs;
+
+    #[test]
+    fn cache_cleanup_logs_failure_and_continues() {
+        let root = test_support::temp_root("upstream-installer-test", "cache-cleanup");
+        let paths = test_support::upstream_paths(&root);
+        let provider_manager = ProviderManager::new(None, None, None, Default::default()).unwrap();
+        let extract_cache = root.join("extracts");
+        let download_cache = root.join("downloads");
+        let log_path = root.join("cleanup.log");
+        fs::create_dir_all(&download_cache).unwrap();
+        fs::write(&extract_cache, b"not a directory").unwrap();
+        let installer = PackageInstaller {
+            provider_manager: &provider_manager,
+            paths: &paths,
+            workspace: None,
+            executable_selector: None,
+            extract_cache,
+            download_cache: download_cache.clone(),
+        };
+        let subscriber = tracing_subscriber::fmt()
+            .json()
+            .with_writer(fs::File::create(&log_path).unwrap())
+            .finish();
+
+        tracing::subscriber::with_default(subscriber, || drop(installer));
+
+        let log = fs::read_to_string(log_path).unwrap();
+        let event: serde_json::Value = serde_json::from_str(&log).unwrap();
+        assert_eq!(event["level"], "WARN");
+        assert_eq!(
+            event["fields"]["message"],
+            "Could not remove installer cache"
+        );
+        assert_eq!(
+            event["fields"]["path"],
+            root.join("extracts").to_str().unwrap()
+        );
+        assert!(!download_cache.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     fn make_package(
         name: &str,

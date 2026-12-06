@@ -9,7 +9,7 @@ use crate::{
     services::{
         packaging::{
             PackageActivator, PackageChecker, PackageInstaller, PackageProgressEvent,
-            PackageUpgrader, PendingReplacement, ResolvedUpgradeTarget, disk_impact::DiskImpact,
+            PackageUpgrader, ResolvedUpgradeTarget, disk_impact::DiskImpact,
         },
         trust::TrustedSignatureKeys,
     },
@@ -176,14 +176,24 @@ impl<'a> UpgradeOperation<'a> {
                         current: pkg.version.to_string(),
                     },
                 },
-                Err(error) => UpdateCheckRow {
-                    name: pkg.id,
-                    channel: Some(pkg.channel),
-                    provider: Some(pkg.provider),
-                    status: UpdateCheckStatus::Failed {
-                        error: error.to_string(),
-                    },
-                },
+                Err(error) => {
+                    if !error.is::<cancellation::Cancelled>() {
+                        tracing::error!(
+                            package = %pkg.id,
+                            provider = %pkg.provider,
+                            error = %format_args!("{error:#}"),
+                            "Package update check failed"
+                        );
+                    }
+                    UpdateCheckRow {
+                        name: pkg.id,
+                        channel: Some(pkg.channel),
+                        provider: Some(pkg.provider),
+                        status: UpdateCheckStatus::Failed {
+                            error: error.to_string(),
+                        },
+                    }
+                }
             })
             .collect()
     }
@@ -406,46 +416,40 @@ impl<'a> UpgradeOperation<'a> {
         while let Some((name, new_version, result)) = pending.next().await {
             interrupted |= cancellation::is_requested();
 
-            match result {
-                Ok(updated) => {
-                    match complete_upgrade(
-                        self.paths,
-                        self.package_database,
-                        &progress_callback,
-                        name.clone(),
-                        updated,
-                        new_version,
-                    ) {
-                        Ok(()) => {
-                            upgraded += 1;
-                        }
-                        Err(err) => {
-                            failures += 1;
-                            emit_progress(
-                                &progress_callback,
-                                UpgradeProgressEvent::Complete {
-                                    name,
-                                    result: UpgradePackageResult::Failed {
-                                        error: output::error_summary(&err),
-                                    },
-                                },
-                            );
-                        }
+            let result = result.and_then(|updated| {
+                PackageActivator::new(self.paths).persist_with_progress(
+                    self.package_database,
+                    updated,
+                    &mut Some(|event| emit_package_progress(&progress_callback, &name, event)),
+                )
+            });
+
+            let result = match result {
+                Ok(_) => {
+                    upgraded += 1;
+                    UpgradePackageResult::Upgraded {
+                        version: new_version,
                     }
                 }
                 Err(err) => {
                     failures += 1;
-                    emit_progress(
-                        &progress_callback,
-                        UpgradeProgressEvent::Complete {
-                            name,
-                            result: UpgradePackageResult::Failed {
-                                error: output::error_summary(&err),
-                            },
-                        },
-                    );
+                    if !err.is::<cancellation::Cancelled>() {
+                        tracing::error!(
+                            package = %name,
+                            to_version = %new_version,
+                            error = %format_args!("{err:#}"),
+                            "Package upgrade failed"
+                        );
+                    }
+                    UpgradePackageResult::Failed {
+                        error: output::error_summary(&err),
+                    }
                 }
-            }
+            };
+            emit_progress(
+                &progress_callback,
+                UpgradeProgressEvent::Complete { name, result },
+            );
 
             completed += 1;
             emit_progress(
@@ -486,6 +490,7 @@ impl<'a> UpgradeOperation<'a> {
                     selected_indices.push(idx);
                 }
                 Ok(None) => {
+                    tracing::error!(package = %name, error = "not installed", "Package update check failed");
                     rows[idx] = Some(UpdateCheckRow {
                         name: name.clone(),
                         channel: None,
@@ -512,33 +517,6 @@ impl<'a> UpgradeOperation<'a> {
 
         Ok(rows.into_iter().flatten().collect())
     }
-}
-
-fn complete_upgrade<P>(
-    paths: &UpstreamPaths,
-    package_database: &mut PackageDatabase,
-    progress_callback: &SharedProgressCallback<'_, P>,
-    name: String,
-    updated: PendingReplacement,
-    version: String,
-) -> Result<()>
-where
-    P: FnMut(UpgradeProgressEvent),
-{
-    PackageActivator::new(paths).persist_with_progress(
-        package_database,
-        updated,
-        &mut Some(|event| emit_package_progress(progress_callback, &name, event)),
-    )?;
-    emit_progress(
-        progress_callback,
-        UpgradeProgressEvent::Complete {
-            name,
-            result: UpgradePackageResult::Upgraded { version },
-        },
-    );
-
-    Ok(())
 }
 
 #[cfg(test)]

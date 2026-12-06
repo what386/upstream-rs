@@ -1016,13 +1016,18 @@ impl<'a> PackageActivator<'a> {
         let backup_dir = replacement.backup.backup_dir;
         if let Err(error) = Self::remove_path_if_exists(&backup_dir) {
             #[cfg(windows)]
-            eprintln!(
-                "Replacement succeeded, but transient snapshot couldn't be removed: '{}'. Run `upstream doctor --fix` after the conflicting process exits.",
-                backup_dir.display()
-            );
-
-            #[cfg(windows)]
-            drop(error);
+            {
+                tracing::warn!(
+                    package = %package.id,
+                    path = %backup_dir.display(),
+                    error = %format_args!("{error:#}"),
+                    "Could not remove transient replacement snapshot"
+                );
+                eprintln!(
+                    "Replacement succeeded, but transient snapshot couldn't be removed: '{}'. Run `upstream doctor --fix` after the conflicting process exits.",
+                    backup_dir.display()
+                );
+            }
 
             #[cfg(not(windows))]
             return Err(error).context(format!(
