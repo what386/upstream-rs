@@ -488,6 +488,7 @@ fn common_root(paths: &[PathBuf], extract_dir: &Path) -> Result<PathBuf> {
     for path in paths {
         if let Ok(relative) = path.strip_prefix(extract_dir)
             && let Some(first_component) = relative.components().next()
+            && !super::is_appledouble_sidecar(first_component.as_os_str())
         {
             top_level_entries.insert(extract_dir.join(first_component.as_os_str()));
         }

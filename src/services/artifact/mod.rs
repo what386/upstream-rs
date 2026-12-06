@@ -10,3 +10,7 @@ mod appimage_extractor;
 
 #[cfg(target_os = "linux")]
 pub use appimage_extractor::AppImageExtractor;
+
+fn is_appledouble_sidecar(name: &std::ffi::OsStr) -> bool {
+    name.as_encoded_bytes().starts_with(b"._")
+}

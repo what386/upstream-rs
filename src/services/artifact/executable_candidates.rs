@@ -6,18 +6,20 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Find executable files in an extracted artifact. A non-empty `bin` directory
-/// takes precedence over the artifact root; only one of those directories is
-/// scanned.
+/// Find executable files in an extracted artifact. A `bin` directory with
+/// payload entries takes precedence over the artifact root.
 pub fn find_executables(directory_path: &Path, preferred_name: &str) -> Vec<PathBuf> {
     let mut paths = Vec::new();
     let bin_directory = directory_path.join("bin");
-    let directory =
-        if fs::read_dir(&bin_directory).is_ok_and(|mut entries| entries.next().is_some()) {
-            bin_directory
-        } else {
-            directory_path.to_path_buf()
-        };
+    let directory = if fs::read_dir(&bin_directory).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|entry| !super::is_appledouble_sidecar(&entry.file_name()))
+    }) {
+        bin_directory
+    } else {
+        directory_path.to_path_buf()
+    };
 
     let Ok(entries) = fs::read_dir(directory) else {
         return paths;
@@ -65,6 +67,7 @@ pub(crate) fn reuse_archive_executables(
     let paths: Vec<_> = previous_executables
         .iter()
         .map(|path| root.join(path))
+        .filter(|path| !is_archive_metadata(path))
         .filter(|path| !is_installation_script(path, preferred_name))
         .collect();
 
@@ -76,7 +79,13 @@ pub(crate) fn reuse_archive_executables(
 }
 
 fn is_command_candidate(path: &Path, preferred_name: &str) -> bool {
-    !is_shared_library(path) && !is_installation_script(path, preferred_name)
+    !is_archive_metadata(path)
+        && !is_shared_library(path)
+        && !is_installation_script(path, preferred_name)
+}
+
+fn is_archive_metadata(path: &Path) -> bool {
+    path.file_name().is_some_and(super::is_appledouble_sidecar)
 }
 
 fn is_installation_script(path: &Path, preferred_name: &str) -> bool {

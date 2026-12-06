@@ -10,8 +10,8 @@ use crate::{
     utils::platform::platform_info::{ArchitectureInfo, CpuArch, OSKind},
 };
 
-/// Choose an extracted subdirectory only when its name explicitly identifies
-/// a compatible platform and it contains the package executable.
+/// Choose an extracted subdirectory with a compatible architecture and a
+/// package executable. The OS can come from the directory or the archive name.
 pub fn select_nested_archive_root(
     extracted_path: &Path,
     package: &Package,
@@ -22,6 +22,10 @@ pub fn select_nested_archive_root(
     }
 
     let architecture = ArchitectureInfo::new();
+    let archive_os = extracted_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(parse_os);
     let mut candidates = fs::read_dir(extracted_path)
         .ok()?
         .flatten()
@@ -31,9 +35,10 @@ pub fn select_nested_archive_root(
             }
 
             let name = entry.file_name().to_string_lossy().to_string();
-            let target_os = parse_os(&name)?;
+            let directory_os = parse_os(&name);
+            let target_os = directory_os.as_ref().or(archive_os.as_ref())?;
             let target_arch = parse_arch(&name)?;
-            if target_os != architecture.os_kind {
+            if target_os != &architecture.os_kind {
                 return None;
             }
 
@@ -48,7 +53,7 @@ pub fn select_nested_archive_root(
             }
 
             let arch_score = nested_arch_score(&architecture.cpu_arch, &target_arch)?;
-            let score = nested_archive_score(&name, &target_os, arch_score, &package.match_pattern);
+            let score = nested_archive_score(&name, target_os, arch_score, &package.match_pattern);
             Some((score, name, entry.path()))
         })
         .collect::<Vec<_>>();
