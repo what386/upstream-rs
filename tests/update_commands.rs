@@ -5,6 +5,7 @@ use std::{
     fs,
     path::PathBuf,
     process::{Command, Output, Stdio},
+    sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -12,8 +13,11 @@ struct Home(PathBuf);
 
 impl Home {
     fn new() -> Self {
+        // Parallel tests can get the same timestamp on macOS.
+        static NEXT_HOME: AtomicU64 = AtomicU64::new(0);
+        let id = NEXT_HOME.fetch_add(1, Ordering::Relaxed);
         let root = std::env::temp_dir().join(format!(
-            "upstream-update-cli-{}-{}",
+            "upstream-update-cli-{}-{}-{id}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -21,7 +25,7 @@ impl Home {
                 .as_nanos()
         ));
 
-        fs::create_dir_all(&root).unwrap();
+        fs::create_dir(&root).unwrap();
         Self(root)
     }
 
@@ -91,7 +95,7 @@ fn notify_is_silent_on_first_run_and_creates_nothing() {
 fn cached_views_distinguish_missing_and_empty_and_reject_mixed_output_modes() {
     let home = Home::new();
     let output = home.run(&["updates"]);
-    assert!(output.status.success());
+    assert!(output.status.success(), "{output:?}");
     assert!(
         String::from_utf8(output.stdout)
             .unwrap()
@@ -175,7 +179,7 @@ fn notify_tolerates_unusable_caches_while_updates_explains_errors() {
         assert!(output.stdout.is_empty());
         assert!(output.stderr.is_empty());
         let output = home.run(&["updates"]);
-        assert!(!output.status.success());
+        assert!(!output.status.success(), "{output:?}");
         assert!(
             String::from_utf8(output.stderr)
                 .unwrap()
