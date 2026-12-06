@@ -1,8 +1,15 @@
 # Changelog — upstream-cli
 
-*Generated on 2026-12-02*
+*Generated on 2026-12-06*
 
 _Generated on 2026-11-16_
+
+## 2.27.3 — 2026-12-06
+
+### Changes
+
+- fix: try to filter out install scripts from path
+
 
 ## 2.27.2 — 2026-12-02
 
