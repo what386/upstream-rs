@@ -64,10 +64,12 @@ pub fn select_nested_archive_root(
         })
         .or_else(|| {
             candidates.iter().find(|(_, _, root)| {
-                !previous_executables.is_empty()
-                    && previous_executables
-                        .iter()
-                        .all(|path| root.join(path).is_file())
+                !executable_candidates::reuse_archive_executables(
+                    root,
+                    preferred_name,
+                    previous_executables,
+                )
+                .is_empty()
             })
         })
         .or_else(|| {

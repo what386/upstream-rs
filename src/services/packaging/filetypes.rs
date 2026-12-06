@@ -208,15 +208,13 @@ fn discover_archive_executables_with(
         return Ok(executables);
     }
 
-    if !previous_executables.is_empty() {
-        let reused = previous_executables
-            .iter()
-            .map(|path| root.join(path))
-            .collect::<Vec<_>>();
-
-        if reused.iter().all(|path| path.is_file()) {
-            return Ok(reused);
-        }
+    let reused = executable_candidates::reuse_archive_executables(
+        root,
+        preferred_name,
+        previous_executables,
+    );
+    if !reused.is_empty() {
+        return Ok(reused);
     }
 
     let candidates = executable_candidates::find_executable_candidates(root, preferred_name);
@@ -645,6 +643,58 @@ mod tests {
         assert_eq!(package.primary_executable_name(), "wezterm");
     }
 
+    #[test]
+    fn archive_registers_commands_and_keeps_installation_scripts_in_the_payload() {
+        use crate::{services::packaging::staging::InstallWorkspace, utils::test_support};
+        use std::io::Write;
+        use zip::{ZipWriter, write::SimpleFileOptions};
+
+        let root = test_support::temp_root("upstream-archive-commands", "installer-script");
+        fs::create_dir_all(&root).unwrap();
+        let mut package = package();
+        package.filetype = Filetype::Archive;
+        package.repo_slug = "owner/tool".to_string();
+        let paths = test_support::upstream_paths(&root);
+        let workspace = InstallWorkspace::new(&paths, &package.id).unwrap();
+        let archive = root.join("tool.zip");
+        let mut zip = ZipWriter::new(fs::File::create(&archive).unwrap());
+        let options = SimpleFileOptions::default().unix_permissions(0o755);
+        for (name, contents) in [
+            ("tool_linux_amd64", b"\x7fELF".as_slice()),
+            ("tool-report", b"#!/bin/sh\n"),
+            ("install-man-page.sh", b"#!/bin/sh\n"),
+            ("uninstall_man_page", b"#!/bin/sh\n"),
+        ] {
+            zip.start_file(name, options).unwrap();
+            zip.write_all(contents).unwrap();
+        }
+        zip.finish().unwrap();
+
+        let installed = super::handle_archive(
+            &workspace,
+            &archive,
+            &root.join("extract"),
+            package,
+            &mut None::<fn(&str)>,
+            &mut |_, _| {},
+        )
+        .unwrap();
+
+        let mut names: Vec<_> = installed
+            .executables
+            .iter()
+            .map(|cmd| cmd.name.as_str())
+            .collect();
+        names.sort_unstable();
+        assert_eq!(names, ["tool", "tool-report"]);
+        let payload = installed.install_path.unwrap();
+        assert!(payload.join("install-man-page.sh").is_file());
+        assert!(payload.join("uninstall_man_page").is_file());
+
+        drop(workspace);
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[cfg(unix)]
     #[test]
     fn archive_recovery_requires_acceptance_before_permissions_change() {
@@ -670,7 +720,7 @@ mod tests {
             super::discover_archive_executables_with(&extracted, "tool", &[], |candidates| {
                 assert_eq!(candidates.len(), 1);
                 assert_eq!(candidates[0].path, command);
-                assert_eq!(candidates[0].score, 70);
+                assert_eq!(candidates[0].score, 35);
                 Err(anyhow::anyhow!("Cancelled"))
             });
 
@@ -739,10 +789,16 @@ mod tests {
         previous.filetype = Filetype::Archive;
         let old_install = root.join("packages/archives/old-version");
         previous.install_path = Some(old_install.clone());
-        previous.executables = vec![PackageExecutable {
-            path: old_install.join("bin/bw"),
-            name: "bw".to_string(),
-        }];
+        previous.executables = vec![
+            PackageExecutable {
+                path: old_install.join("bin/bw"),
+                name: "bw".to_string(),
+            },
+            PackageExecutable {
+                path: old_install.join("bin/install-man-page.sh"),
+                name: "install-man-page.sh".to_string(),
+            },
+        ];
         let saved = serde_json::to_string(&previous).unwrap();
         let previous: Package = serde_json::from_str(&saved).unwrap();
         let paths = test_support::upstream_paths(&root);
@@ -752,7 +808,10 @@ mod tests {
 
         assert_eq!(
             workspace.previous_executables,
-            vec![PathBuf::from("bin/bw")]
+            vec![
+                PathBuf::from("bin/bw"),
+                PathBuf::from("bin/install-man-page.sh"),
+            ]
         );
 
         let mut replacement = previous;
@@ -767,6 +826,8 @@ mod tests {
         // Deliberately unrecognizable: reuse must check existence only.
         zip.write_all(b"completely changed binary contents")
             .unwrap();
+        zip.start_file("bin/install-man-page.sh", options).unwrap();
+        zip.write_all(b"#!/bin/sh\n").unwrap();
         zip.start_file("README", options).unwrap();
         zip.write_all(b"Keep the bin directory inside the archive root")
             .unwrap();
@@ -783,6 +844,7 @@ mod tests {
         .unwrap();
 
         let command = workspace.archives_dir.join("new-version/bin/bw");
+        assert_eq!(installed.executables.len(), 1);
         assert_eq!(installed.executables[0].path, command);
         assert_eq!(
             fs::read(&command).unwrap(),

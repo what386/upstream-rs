@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Find executable files in an extracted artifact. A non-empty \`bin\` directory
+/// Find executable files in an extracted artifact. A non-empty `bin` directory
 /// takes precedence over the artifact root; only one of those directories is
 /// scanned.
 pub fn find_executables(directory_path: &Path, preferred_name: &str) -> Vec<PathBuf> {
@@ -29,7 +29,10 @@ pub fn find_executables(directory_path: &Path, preferred_name: &str) -> Vec<Path
             continue;
         };
 
-        if kind.is_file() && !is_shared_library(&path) && is_executable_file(&path) {
+        if kind.is_file()
+            && is_executable_file(&path)
+            && is_command_candidate(&path, preferred_name)
+        {
             paths.push(path);
         }
     }
@@ -52,6 +55,57 @@ fn sort_executables(paths: &mut [PathBuf], preferred_name: &str) {
             .cmp(&left_preferred)
             .then_with(|| left.cmp(right))
     });
+}
+
+pub(crate) fn reuse_archive_executables(
+    root: &Path,
+    preferred_name: &str,
+    previous_executables: &[PathBuf],
+) -> Vec<PathBuf> {
+    let paths: Vec<_> = previous_executables
+        .iter()
+        .map(|path| root.join(path))
+        .filter(|path| !is_installation_script(path, preferred_name))
+        .collect();
+
+    if paths.iter().all(|path| path.is_file()) {
+        paths
+    } else {
+        Vec::new()
+    }
+}
+
+fn is_command_candidate(path: &Path, preferred_name: &str) -> bool {
+    !is_shared_library(path) && !is_installation_script(path, preferred_name)
+}
+
+fn is_installation_script(path: &Path, preferred_name: &str) -> bool {
+    let Some(filename) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    let stem = path.file_stem().and_then(|name| name.to_str());
+    if filename.eq_ignore_ascii_case(preferred_name)
+        || stem.is_some_and(|name| name.eq_ignore_ascii_case(preferred_name))
+    {
+        return false;
+    }
+
+    let first_word = filename.split(['-', '_', '.']).next().unwrap_or_default();
+    if !first_word.eq_ignore_ascii_case("install") && !first_word.eq_ignore_ascii_case("uninstall")
+    {
+        return false;
+    }
+
+    let has_script_extension = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "sh" | "bash" | "zsh" | "fish" | "bat" | "cmd" | "ps1"
+            )
+        });
+    has_script_extension || (path.is_file() && executable_header_score(path) == Some(SCRIPT_SCORE))
 }
 
 fn is_shared_library(path: &Path) -> bool {
@@ -97,7 +151,7 @@ pub struct ExecutableCandidate {
 }
 
 /// Scores rank evidence, rather than representing a probability: executable
-/// permissions 90, a native binary header 80, or a script shebang 60. An exact
+/// permissions 90, a native binary header 80, or a script shebang 25. An exact
 /// match with the preferred command name adds 10 points.
 pub fn find_executable_candidates(
     directory: &Path,
@@ -111,7 +165,9 @@ pub fn find_executable_candidates(
 
         for entry in entries.flatten() {
             let path = entry.path();
-            if entry.file_type().is_ok_and(|kind| kind.is_file()) && !is_shared_library(&path) {
+            if entry.file_type().is_ok_and(|kind| kind.is_file())
+                && is_command_candidate(&path, preferred_name)
+            {
                 let score = if is_executable_file(&path) {
                     Some(90)
                 } else {
@@ -141,6 +197,8 @@ pub fn find_executable_candidates(
     paths
 }
 
+const SCRIPT_SCORE: u8 = 25;
+
 #[cfg(windows)]
 fn executable_header_score(_path: &Path) -> Option<u8> {
     None
@@ -165,9 +223,8 @@ fn executable_header_score(path: &Path) -> Option<u8> {
 
     let header = &header[..read];
 
-    #[cfg(unix)]
     if header.starts_with(b"#!/") || header.starts_with(b"#! /") {
-        return Some(60);
+        return Some(SCRIPT_SCORE);
     }
 
     #[cfg(target_os = "linux")]
@@ -234,7 +291,8 @@ mod tests {
         fs::create_dir_all(root.join("bin")).unwrap();
         let command = root.join("tool");
         let helper = root.join("bin/helper");
-        for path in [&command, &helper] {
+        let installer = root.join("bin/install-tool.sh");
+        for path in [&command, &helper, &installer] {
             fs::write(path, b"#!/bin/sh\necho hello\n").unwrap();
             fs::set_permissions(path, fs::Permissions::from_mode(0o644)).unwrap();
         }
@@ -248,13 +306,18 @@ mod tests {
             vec![
                 ExecutableCandidate {
                     path: command,
-                    score: 70
+                    score: 35
                 },
                 ExecutableCandidate {
                     path: helper,
-                    score: 60
+                    score: 25
                 }
             ]
+        );
+        assert!(
+            find_executable_candidates(&root, "install-tool")
+                .iter()
+                .any(|candidate| candidate.path == installer)
         );
 
         cleanup(&root).unwrap();
