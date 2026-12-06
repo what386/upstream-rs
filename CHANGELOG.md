@@ -4,6 +4,15 @@
 
 _Generated on 2026-11-16_
 
+## 2.27.4 — 2026-12-06
+
+### Changes
+
+- fix: issues with missing logs
+- fix: issue with temp cleanup if zsync fails
+- improve error shortening
+
+
 ## 2.27.3 — 2026-12-06
 
 ### Changes
