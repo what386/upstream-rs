@@ -164,4 +164,5 @@ Use `upstream <command> --help` for all options and examples.
 
 ## License
 
-MIT OR Apache-2.0
+Licensed under either the [MIT License](LICENSE-MIT) or the
+[Apache License 2.0](LICENSE-APACHE), at your option.
