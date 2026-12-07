@@ -8,7 +8,6 @@ description = "Fetch package updates directly from the source."
 repository = "https://github.com/what386/upstream-rs"
 keywords = ["update", "package", "linux", "windows"]
 categories = ["command-line-utilities", "development-tools"]
-
 exclude = [".github", "scripts/", "completions/"]
 
 [features]
@@ -20,21 +19,27 @@ shell-completions = ["dep:clap_complete", "dep:clap_complete_nushell"]
 codegen-units = 1
 strip = "symbols"
 
+[[bin]]
+name = "completions"
+path = "src/completion/generator.rs"
+required-features = ["shell-completions"]
+
+[[bin]]
+name = "upstream"
+path = "src/main.rs"
+
 [dependencies]
-jiff = { version = "1", default-features = false, features = ["std", "serde"] }
-reqwest = { version = "0.13", default-features = false, features = [
-    "json",
-    "stream",
-    "rustls",
-] }
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-rusqlite = { version = "0.43.0", features = ["bundled"] }
-sevenz-rust2 = { version = "0.27.0", default-features = false, features = [
-    "util",
-    "bzip2",
-    "ppmd",
-] }
+
+# CLI utils
+clap = { version = "4.6", features = ["derive"] }
+clap_complete = { version = "4.6", optional = true }
+clap_complete_nushell = { version = "4.6", optional = true }
+console = "0.16"
+indicatif = "0.18"
+
+# Async utils 
+async-trait = "0.1.92"
+futures-util = "0.3"
 tokio = { version = "1", features = [
     "macros",
     "rt-multi-thread",
@@ -46,7 +51,53 @@ tokio = { version = "1", features = [
     "signal",
 ] }
 tokio-util = { version = "0.7", features = ["rt"] }
-futures-util = "0.3"
+
+# HTTP 
+reqwest = { version = "0.13", default-features = false, features = [
+    "json",
+    "stream",
+    "rustls",
+] }
+scraper = { version = "0.29", default-features = false, features = ["errors"] }
+strsim = "0.11.1"
+
+# Data storage
+jiff = { version = "1", default-features = false, features = ["std", "serde"] }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+toml = "1.2.3"
+
+# Compression formats
+bzip2 = "0.6.1"
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
+sevenz-rust2 = { version = "0.27.0", default-features = false, features = [
+    "util",
+    "bzip2",
+    "ppmd",
+] }
+tar = "0.4"
+xz2 = { version = "0.1.7", features = ["static"] }
+zip = { version = "9.9", default-features = false, features = [
+    "deflate-flate2-zlib-rs",
+] }
+zstd = "0.14.5"
+
+# Checksum / signature
+minisign-verify = "0.3.0"
+p256 = { version = "0.14.0", features = ["ecdsa", "pem", "pkcs8"] }
+sha2 = "0.11"
+sigstore = { version = "0.15.1", default-features = false, features = [
+    "rustls-tls",
+] }
+
+# Filesystem
+dirs = "7.0"
+glob = "0.3"
+shlex = "2.0"
+walkdir = "2.5.1"
+
+# Error handling
 anyhow = "1.0"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = [
@@ -55,46 +106,9 @@ tracing-subscriber = { version = "0.3", default-features = false, features = [
     "registry",
     "env-filter",
 ] }
-dirs = "7.0"
-clap = { version = "4.6", features = ["derive"] }
-flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
-tar = "0.4"
-zip = { version = "9.9", default-features = false, features = [
-    "deflate-flate2-zlib-rs",
-] }
-bzip2 = "0.6.1"
-indicatif = "0.18"
-glob = "0.3"
-sha2 = "0.11"
-console = "0.16"
-toml = "1.2.3"
-xz2 = { version = "0.1.7", features = ["static"] }
-walkdir = "2.5.1"
-clap_complete = { version = "4.6", optional = true }
-clap_complete_nushell = { version = "4.6", optional = true }
-zstd = "0.14.5"
-minisign-verify = "0.3.0"
-p256 = { version = "0.14.0", features = ["ecdsa", "pem", "pkcs8"] }
-sigstore = { version = "0.15.1", default-features = false, features = [
-    "rustls-tls",
-] }
-async-trait = "0.1.92"
-strsim = "0.11.1"
-scraper = { version = "0.29", default-features = false, features = ["errors"] }
-shlex = "2.0"
 
-[dev-dependencies]
-base64 = "0.23.1"
-sevenz-rust2 = { version = "0.27.0", default-features = false, features = [
-    "util",
-    "compress",
-    "bzip2",
-    "ppmd",
-] }
-
+# Platform stuff
 [target.'cfg(windows)'.dependencies]
-winreg = "0.56"
-windows-sys = { version = "0.101", features = ["Win32_UI_Shell"] }
 winapi = { version = "0.3", features = [
     "winuser",
     "processthreadsapi",
@@ -109,12 +123,16 @@ winapi = { version = "0.3", features = [
     "knownfolders",
     "combaseapi",
 ] }
+windows-sys = { version = "0.101", features = ["Win32_UI_Shell"] }
+winreg = "0.56"
 
-[[bin]]
-name = "completions"
-path = "src/completion/generator.rs"
-required-features = ["shell-completions"]
 
-[[bin]]
-name = "upstream"
-path = "src/main.rs"
+[dev-dependencies]
+base64 = "0.23.1"
+# Tests also create 7z fixtures, so they enable compression support.
+sevenz-rust2 = { version = "0.27.0", default-features = false, features = [
+    "util",
+    "compress",
+    "bzip2",
+    "ppmd",
+] }
