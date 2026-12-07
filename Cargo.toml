@@ -16,6 +16,10 @@ default = []
 testing_donotuseinrelease = []
 shell-completions = ["dep:clap_complete", "dep:clap_complete_nushell"]
 
+[profile.release]
+codegen-units = 1
+strip = "symbols"
+
 [dependencies]
 jiff = { version = "1", default-features = false, features = ["std", "serde"] }
 reqwest = { version = "0.13", default-features = false, features = [
