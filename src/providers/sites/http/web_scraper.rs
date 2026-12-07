@@ -588,7 +588,7 @@ mod tests {
 
     #[test]
     fn structured_extraction_keeps_download_controls_and_ignores_page_noise() {
-        let page = include_str!("../../../../test-server/pages/downloads/standard.html");
+        let page = include_str!("../../../../tests/fixtures/providers/http/standard.html");
         let base = reqwest::Url::parse("https://example.invalid/pages/downloads/standard.html")
             .expect("valid base URL");
 
@@ -607,7 +607,7 @@ mod tests {
 
     #[test]
     fn latest_version_selection_excludes_old_release_assets() {
-        let page = include_str!("../../../../test-server/pages/downloads/release-history.html");
+        let page = include_str!("../../../../tests/fixtures/providers/http/release-history.html");
         let base =
             reqwest::Url::parse("https://example.invalid/pages/downloads/release-history.html")
                 .expect("valid base URL");
