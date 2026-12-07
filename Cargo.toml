@@ -8,7 +8,7 @@ description = "Fetch package updates directly from the source."
 repository = "https://github.com/what386/upstream-rs"
 keywords = ["update", "package", "linux", "windows"]
 categories = ["command-line-utilities", "development-tools"]
-exclude = [".github", "scripts/", "completions/"]
+exclude = [".github", "scripts/", "completions/", "/test-server/"]
 
 [features]
 default = []
