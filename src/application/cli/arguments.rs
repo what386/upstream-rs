@@ -5,6 +5,7 @@ use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
 #[command(name = "upstream")]
+#[command(infer_subcommands = true)]
 #[command(about = "Install and manage apps from upstream releases.")]
 #[command(
     long_about = "Upstream installs applications from provider releases, direct \
