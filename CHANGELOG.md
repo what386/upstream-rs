@@ -1,8 +1,17 @@
 # Changelog — upstream-cli
 
-*Generated on 2026-12-06*
+*Generated on 2026-12-09*
 
 _Generated on 2026-11-16_
+
+## 2.28.0 — 2026-12-09
+
+### Changes
+
+- feat: enable infer subcommands
+- fix: prefer embedded .exe icon on windows
+- feat: add --cached option for upgrade
+
 
 ## 2.27.5 — 2026-12-06
 
