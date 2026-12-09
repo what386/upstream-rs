@@ -267,6 +267,7 @@ impl<'a> IconManager<'a> {
 
         let extracted_icons: Vec<_> =
             Self::extracted_icons(dir, &["svg", "png", "xpm", "ico"]).collect();
+
         let mut all_candidates = Vec::new();
 
         // Keep the name-matched and generic candidates in their scoring order.

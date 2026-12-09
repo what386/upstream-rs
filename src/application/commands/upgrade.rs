@@ -173,6 +173,7 @@ pub async fn run(
     } else {
         names
     };
+
     let names = names.as_deref();
     let mut package_upgrade = UpgradeOperation::new(
         &context.provider_manager,

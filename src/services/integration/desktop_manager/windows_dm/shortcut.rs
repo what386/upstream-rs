@@ -36,10 +36,12 @@ impl WindowsDesktopHandler {
         let Some(executable) = package.primary_executable() else {
             return Ok(None);
         };
+
         if has_icon(&executable.path) {
             if let Some(callback) = message_callback {
                 callback("Using the executable's embedded icon");
             }
+
             // The shortcut points at the final executable. Only copied files
             // belong in the package's managed icon path.
             return Ok(None);
@@ -56,6 +58,7 @@ impl WindowsDesktopHandler {
         if let Some(callback) = message_callback {
             callback(&format!("Selected Windows icon: {}", icon.display()));
         }
+
         Ok(Some(destination))
     }
 
@@ -364,8 +367,10 @@ fn has_icon(path: &Path) -> bool {
         if icon.is_null() {
             return false;
         }
+
         DestroyIcon(icon);
     }
+
     true
 }
 
@@ -384,6 +389,7 @@ fn find_bundled_icon(
         .map(normalize_icon_name)
         .filter(|name| !name.is_empty())
         .collect();
+
     IconManager::extracted_icons(root, &["ico"])
         .filter_map(|path| {
             let stem = normalize_icon_name(path.file_stem()?.to_str()?);
@@ -460,6 +466,7 @@ mod tests {
         for field in [40u32, 16, 32, 0x0020_0001, 0, 1024, 0, 0, 0, 0] {
             ico.extend_from_slice(&field.to_le_bytes());
         }
+
         ico.extend_from_slice(&[255; 1024]);
         ico.extend_from_slice(&[0; 64]);
         fs::write(images.join("fan_icon.ico"), &ico).unwrap();
@@ -472,6 +479,7 @@ mod tests {
             find_bundled_icon(&root, Some("orca-slicer"), None),
             Some(matching)
         );
+
         fs::remove_dir_all(root).unwrap();
     }
 }
