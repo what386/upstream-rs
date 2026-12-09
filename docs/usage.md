@@ -61,6 +61,7 @@ upstream list
 upstream info ripgrep
 upstream upgrade --check
 upstream updates
+upstream upgrade --cached
 upstream upgrade ripgrep
 upstream upgrade
 upstream package pin ripgrep
@@ -71,8 +72,9 @@ upstream remove ripgrep
 
 You can also use a source URL or installed command name, such as `upstream remove rg`.
 
-`upgrade --check` checks for new releases; `updates` shows the last saved results
-without checking again. Pinned packages are skipped during upgrades.
+`upgrade --check` checks for new releases. `updates` shows the last saved results.
+`upgrade --cached` upgrades packages with updates from the previous `--check`.
+Pinned packages are skipped during upgrades.
 At the upgrade confirmation prompt, enter `c` to read release notes.
 
 Removal keeps cached files. Add `--purge` to remove that package's cache

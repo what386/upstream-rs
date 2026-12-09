@@ -139,6 +139,7 @@ impl Cli {
 
             Commands::Upgrade {
                 names,
+                cached,
                 force,
                 check,
                 machine_readable,
@@ -148,6 +149,7 @@ impl Cli {
             } => {
                 commands::upgrade::run(
                     names,
+                    cached,
                     force,
                     check,
                     machine_readable,

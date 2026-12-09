@@ -9,6 +9,7 @@ use crate::{
     output::{self, Status, TransactionRow, TransactionTableLayout},
     providers::provider_manager::ProviderManager,
     services::packaging::{PackagePhase, PackageProgressEvent},
+    storage::updates,
     utils::static_paths::UpstreamPaths,
 };
 use anyhow::Result;
@@ -148,6 +149,7 @@ fn render_upgrade_progress_row(
 #[allow(clippy::too_many_arguments)]
 pub async fn run(
     names: Option<Vec<String>>,
+    cached: bool,
     force_option: bool,
     check_option: bool,
     machine_readable: bool,
@@ -160,6 +162,18 @@ pub async fn run(
     let context = CommandContext::new(paths, app_config)?;
     let trusted_keys = context.trusted_keys()?;
     let mut package_database = context.package_database()?;
+    let names = if cached {
+        Some(
+            updates::load(paths)?
+                .unwrap_or_default()
+                .updates
+                .into_keys()
+                .collect(),
+        )
+    } else {
+        names
+    };
+    let names = names.as_deref();
     let mut package_upgrade = UpgradeOperation::new(
         &context.provider_manager,
         &mut package_database,
@@ -181,7 +195,7 @@ pub async fn run(
     let mut check_pb: Option<ProgressBar> = None;
     let mut printed_live_rows = 0;
     let preview_result = package_upgrade
-        .preview_upgrade(names.as_deref(), force_option, &mut |event| match event {
+        .preview_upgrade(names, force_option, &mut |event| match event {
             UpgradePreviewEvent::Started { package_width } => {
                 let layout = TransactionTableLayout::upgrade_preview(package_width);
                 live_layout = Some(layout);
@@ -546,10 +560,9 @@ impl CheckTableLayout {
 fn render_check_table(
     rows: &[UpdateCheckRow],
     preview_rows: &[crate::application::operations::upgrade_op::UpgradePreviewRow],
-    _package_upgrade: &UpgradeOperation<'_>,
 ) {
     if rows.is_empty() {
-        println!("No installed packages to check.");
+        println!("No packages to check.");
         return;
     }
 
@@ -734,15 +747,13 @@ fn persist_check_cache(paths: &UpstreamPaths, rows: &[UpdateCheckRow]) -> Result
 
 async fn run_check(
     package_upgrade: UpgradeOperation<'_>,
-    names: Option<Vec<String>>,
+    names: Option<&[String]>,
     machine_readable: bool,
     json: bool,
     paths: &UpstreamPaths,
 ) -> Result<()> {
     if json {
-        let rows = package_upgrade
-            .check_detailed(names.as_deref(), &mut |_| {})
-            .await?;
+        let rows = package_upgrade.check_detailed(names, &mut |_| {}).await?;
 
         persist_check_cache(paths, &rows)?;
         let failed = check_failure_count(&rows);
@@ -751,9 +762,7 @@ async fn run_check(
             anyhow::bail!("{failed} update check(s) failed");
         }
     } else if machine_readable {
-        let rows = package_upgrade
-            .check_detailed(names.as_deref(), &mut |_| {})
-            .await?;
+        let rows = package_upgrade.check_detailed(names, &mut |_| {}).await?;
 
         persist_check_cache(paths, &rows)?;
         let failed = check_failure_count(&rows);
@@ -773,7 +782,7 @@ async fn run_check(
         };
 
         let rows_result = package_upgrade
-            .check_detailed(names.as_deref(), &mut checking_callback)
+            .check_detailed(names, &mut checking_callback)
             .await;
 
         check_pb.finish_and_clear();
@@ -795,7 +804,7 @@ async fn run_check(
                 .await?
         };
 
-        render_check_table(&rows, &preview_rows, &package_upgrade);
+        render_check_table(&rows, &preview_rows);
         let failed = check_failure_count(&rows);
         if failed > 0 {
             anyhow::bail!("{failed} update check(s) failed");
@@ -807,7 +816,7 @@ async fn run_check(
 
 async fn run_dry_run(
     package_upgrade: UpgradeOperation<'_>,
-    names: Option<Vec<String>>,
+    names: Option<&[String]>,
     force_option: bool,
     trust_mode: Option<TrustMode>,
 ) -> Result<()> {
@@ -819,7 +828,7 @@ async fn run_dry_run(
             .unwrap_or_else(|| "per-package (default: best-effort)".to_string()),
     );
     let preview_rows = package_upgrade
-        .preview_upgrade(names.as_deref(), force_option, &mut |_| {})
+        .preview_upgrade(names, force_option, &mut |_| {})
         .await;
 
     let impact = match &preview_rows {
@@ -833,12 +842,10 @@ async fn run_dry_run(
     output::print_disk_impact_with_size_rows(&impact, &[], true);
     output::action_note("resolve only (no download, no install, no metadata changes)");
     println!();
-    let rows = package_upgrade
-        .check_detailed(names.as_deref(), &mut |_| {})
-        .await?;
+    let rows = package_upgrade.check_detailed(names, &mut |_| {}).await?;
 
     if rows.is_empty() {
-        println!("{}", output::warning("No installed packages to check."));
+        println!("{}", output::warning("No packages to check."));
         return Ok(());
     }
 
@@ -1051,6 +1058,7 @@ mod tests {
             let result = super::run(
                 Some(vec![package.id.clone(), "missing".into()]),
                 false,
+                false,
                 true,
                 machine_readable,
                 json,
@@ -1071,6 +1079,7 @@ mod tests {
         for (machine_readable, json) in [(false, false), (true, false), (false, true)] {
             super::run(
                 None,
+                false,
                 false,
                 true,
                 machine_readable,

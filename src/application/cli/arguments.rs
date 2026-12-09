@@ -8,26 +8,24 @@ use clap::{Parser, Subcommand};
 #[command(infer_subcommands = true)]
 #[command(about = "Install and manage apps from upstream releases.")]
 #[command(
-    long_about = "Upstream installs applications from provider releases, direct \
-    download pages, and source repositories, then tracks them for upgrades, \
-    trust verification, documentation lookup, and shell/desktop integration.\n\n\
-    EXAMPLES:\n  \
-    upstream install BurntSushi/ripgrep -k binary\n  \
-    upstream find terminal emulator --limit 20\n  \
-    upstream probe neovim/neovim\n  \
-    upstream upgrade --check\n  \
-    upstream auth set github.api_token=ghp_xxx"
+    long_about = "Install software in your user account from GitHub, GitLab, Gitea, \
+    AppImageHub, project download pages, or direct URLs. You can also build packages from \
+    source repositories or crates.io."
 )]
+#[command(after_long_help = "EXAMPLES:\n  \
+    upstream install BurntSushi/ripgrep\n  \
+    upstream find terminal emulator --limit 20\n  \
+    upstream upgrade --check")]
 #[command(
     version,
     long_version = concat!(env!("CARGO_PKG_VERSION"), " (", env!("GIT_HASH"), ")")
 )]
 pub struct Cli {
-    /// Accept confirmation prompts automatically
+    /// Assume yes at confirmation prompts
     #[arg(short = 'y', long, global = true, default_value_t = false)]
     pub yes: bool,
 
-    /// Prevent paging long command outputs
+    /// Disable the pager
     #[arg(long, global = true, default_value_t = false)]
     pub no_pager: bool,
 
@@ -39,13 +37,9 @@ pub struct Cli {
 pub enum Commands {
     /// Install a release asset or direct download
     #[command(long_about = "Install a release asset or direct download.\n\n\
-        Resolves a compatible asset from the selected provider, channel, and tag, \
-        downloads it, verifies it according to the selected trust mode, installs it, \
-        and records the package for future upgrades.\n\n\
-        EXAMPLES:\n  \
+        Upstream records the source and asset selection settings for future upgrades.")]
+    #[command(after_long_help = "EXAMPLES:\n  \
         upstream install BurntSushi/ripgrep -k binary\n  \
-        upstream install bootandy/dust\n  \
-        upstream install neovim/neovim --desktop\n  \
         upstream install sharkdp/bat --tag v0.25.0")]
     #[command(
         mut_arg("kind", |arg| arg.default_value("auto")),
@@ -62,26 +56,20 @@ pub enum Commands {
         #[arg(long = "trust", value_enum, default_value_t = TrustMode::BestEffort)]
         trust_mode: TrustMode,
 
-        /// Preview install resolution without downloading, installing, or writing metadata
+        /// Preview installation without downloading or installing
         #[arg(short = 'n', long, default_value_t = false)]
         dry_run: bool,
     },
 
     /// Build and install a package from source
     #[command(long_about = "Build and install a package from source.\n\n\
-        Clones or updates a cached source checkout, selects a tag or branch, runs the \
-        detected or requested build profile, installs the produced artifact, and records \
-        the package for future rebuilds/upgrades. Use this when release artifacts are \
-        unavailable or unsuitable. Build accepts crates.io packages and GitHub, GitLab, or Gitea repository \
-        sources.\n\n\
-        EXAMPLES:\n  \
-        upstream build BurntSushi/ripgrep\n  \
+        Upstream reuses source checkouts for rebuilds. Upgrades follow the selected branch \
+        or release channel.")]
+    #[command(after_long_help = "EXAMPLES:\n  \
         upstream build ripgrep -p crates-io --semver 14.1.1\n  \
-        upstream build BurntSushi/ripgrep --branch main\n  \
-        upstream build BurntSushi/ripgrep --build-profile rust\n  \
-        upstream build owner/repo --build-profile dotnet --tag v1.2.3")]
+        upstream build BurntSushi/ripgrep --branch main")]
     Build {
-        /// GitHub, GitLab, or Gitea repository identifier or URL
+        /// GitHub, GitLab, or Gitea repository, or crates.io package
         repo_slug: String,
 
         /// Release tag to build (defaults to latest)
@@ -92,7 +80,7 @@ pub enum Commands {
         #[arg(short = 'v', long, conflicts_with_all = ["tag", "branch"])]
         semver: Option<String>,
 
-        /// Branch to build from instead of a release tag
+        /// Source branch to build
         #[arg(short = 'b', long, conflicts_with = "tag")]
         branch: Option<String>,
 
@@ -106,34 +94,24 @@ pub enum Commands {
         #[command(flatten)]
         desktop_options: DesktopOptions,
 
-        /// Build profile used to compile/install from source (auto-detected when omitted)
+        /// Build profile (auto-detected if omitted)
         #[arg(long, value_enum)]
         build_profile: Option<BuildProfile>,
 
-        /// Preview build resolution without compiling, installing, or writing metadata
+        /// Preview the build without compiling or installing
         #[arg(short = 'n', long, default_value_t = false)]
         dry_run: bool,
     },
 
     /// Remove installed package files and metadata
-    #[command(
-        visible_alias = "uninstall",
-        long_about = "Remove installed package files and metadata.\n\n\
-        By default, removes active package files, shell/desktop integration, and package \
-        records while preserving reusable cache data. Use --purge \
-        to remove package-owned cache data too. Use --force to remove metadata even when \
-        file cleanup fails.\n\n\
-        EXAMPLES:\n  \
-        upstream remove nvim\n  \
-        upstream remove ripgrep fd bat --purge\n  \
-        upstream remove ripgrep --force\n  \
-        upstream remove ripgrep --dry-run"
-    )]
+    #[command(long_about = "Remove installed package files and metadata.\n\n\
+        Removes shell and desktop integration and keeps reusable package caches by default.")]
+    #[command(visible_alias = "uninstall")]
     Remove {
         /// Names of packages to remove
         names: Vec<String>,
 
-        /// Remove package-owned cached data as well as active files
+        /// Also remove package-owned cache data
         #[arg(long, default_value_t = false)]
         purge: bool,
 
@@ -141,7 +119,7 @@ pub enum Commands {
         #[arg(short = 'f', long, default_value_t = false)]
         force: bool,
 
-        /// Preview removal actions without deleting files or metadata
+        /// Preview removal
         #[arg(short = 'n', long, default_value_t = false)]
         dry_run: bool,
     },
@@ -149,15 +127,8 @@ pub enum Commands {
     /// Reinstall packages from their stored source metadata
     #[command(
         long_about = "Reinstall packages from their stored source metadata.\n\n\
-        Release packages are removed and installed again from the currently recorded \
-        version tag. Build packages are removed and rebuilt from their recorded source. \
-        Install options override stored settings for the replacement. \
-        Use --dry-run to preview resolution without touching files.\n\n\
-        EXAMPLES:\n  \
-        upstream reinstall nvim\n  \
-        upstream reinstall ripgrep fd\n  \
-        upstream reinstall ripgrep --force\n  \
-        upstream reinstall ripgrep --trust none"
+        Release packages use the recorded tag. Source builds use the recorded tag or branch. \
+        Install options override stored settings for the replacement."
     )]
     Reinstall {
         /// Installed package names to reinstall
@@ -174,43 +145,39 @@ pub enum Commands {
         #[arg(short = 'f', long, default_value_t = false)]
         force: bool,
 
-        /// Preview reinstall resolution without removing, installing, or writing metadata
+        /// Preview reinstallation
         #[arg(short = 'n', long, default_value_t = false)]
         dry_run: bool,
     },
 
     /// Check for or install package updates
     #[command(long_about = "Check for or install package updates.\n\n\
-        Without package names, checks or upgrades every installed package. With names, \
-        limits the operation to those packages. Use --check to check providers and refresh \
-        the update cache without installing updates. Use --json for structured check output, or --machine-readable for one \
-        script-friendly line per available update. At the interactive upgrade prompt, \
-        enter c to view release notes before deciding.\n\n\
-        EXAMPLES:\n  \
-        upstream upgrade              # Upgrade all\n  \
-        upstream upgrade nvim ripgrep      # Upgrade specific packages\n  \
-        upstream upgrade --check      # Check for updates\n  \
-        upstream upgrade --check --json # Check for updates as JSON\n  \
-        upstream upgrade --check --machine-readable # Script-friendly output\n  \
-        upstream upgrade nvim --force # Force reinstall\n  \
-        upstream upgrade --trust none")]
+        Omit package names to check all installed packages. Pinned packages are skipped. At \
+        the upgrade prompt, enter c to read the release notes before deciding.")]
+    #[command(
+        after_long_help = "EXAMPLE:\n  upstream upgrade --check && upstream upgrade --cached"
+    )]
     Upgrade {
-        /// Installed package names to upgrade (all packages if omitted)
+        /// Installed package names to upgrade
         names: Option<Vec<String>>,
+
+        /// Recheck only packages with cached updates (empty cache selects none)
+        #[arg(long, conflicts_with = "names")]
+        cached: bool,
 
         /// Reinstall even when the selected version is already installed
         #[arg(short = 'f', long, default_value_t = false)]
         force: bool,
 
-        /// Check providers and refresh the update cache without applying upgrades
+        /// Check providers and refresh the cache without installing
         #[arg(long, short, default_value_t = false)]
         check: bool,
 
-        /// Print one line per available update: "name oldver newver"
+        /// Print available updates as "name oldver newver" (requires --check)
         #[arg(long, default_value_t = false, requires = "check")]
         machine_readable: bool,
 
-        /// Print check results as JSON
+        /// Print JSON (requires --check)
         #[arg(
             short = 'j',
             long,
@@ -224,48 +191,39 @@ pub enum Commands {
         #[arg(long = "trust", value_enum)]
         trust_mode: Option<TrustMode>,
 
-        /// Preview upgrade resolution without downloading, installing, or writing metadata
+        /// Preview upgrades without downloading or installing
         #[arg(short = 'n', long, default_value_t = false)]
         dry_run: bool,
     },
 
-    /// List cached available updates without checking providers
+    /// List cached available updates
     Updates {
-        /// Print the cached snapshot as JSON
+        /// Print the cache snapshot as JSON
         #[arg(short = 'j', long, conflicts_with = "notify")]
         json: bool,
 
-        /// Print a brief notification, silently succeeding if no usable updates are cached
+        /// Notify only when cached updates are available
         #[arg(long)]
         notify: bool,
     },
 
     /// List installed packages
     #[command(long_about = "List installed packages.\n\n\
-        Without a filter, shows every installed package. Provide a filter to rank installed \
-        friendly package names and canonical references by exact, substring, and fuzzy similarity. Use --json for the full structured package \
-        records.\n\n\
-        EXAMPLES:\n  \
-        upstream list       # List all packages\n  \
-        upstream list code  # List installed packages whose names contain code")]
+        Filtered results rank exact, substring, and fuzzy matches in that order.")]
     List {
-        /// Package name query used to filter and rank the list
+        /// Filter by name or package reference (fuzzy matches included)
         filter: Option<String>,
 
-        /// Print package list as JSON
+        /// Print full package records as JSON
         #[arg(short = 'j', long, default_value_t = false)]
         json: bool,
     },
 
     /// Show details for one installed package
     #[command(long_about = "Show details for one installed package.\n\n\
-        The query must be an exact friendly name or canonical package reference. Close and substring matches are \
-        suggested without being selected. Use --json to print the raw stored \
-        package record.\n\n\
-        EXAMPLES:\n  \
-        upstream info nvim  # Show details for nvim")]
+        Close matches are suggested when there is no exact match.")]
     Info {
-        /// Installed package friendly name or canonical reference for detailed information
+        /// Exact package name or canonical reference
         query: String,
 
         /// Print raw package metadata as JSON
@@ -275,17 +233,9 @@ pub enum Commands {
 
     /// Show release notes for an installed package
     #[command(long_about = "Show release notes for an installed package.\n\n\
-        By default, prints release bodies newer than the installed version through \
-        the latest release on the package's tracked channel. Use --for to show one \
-        tag. Use --from and --to to override range endpoints with release tags, \
-        current, or latest. If glow is installed, changelog Markdown is rendered \
-        with glow's terminal styling.\n\n\
-        EXAMPLES:\n  \
-        upstream changelog nvim\n  \
-        upstream changelog nvim --for v0.11.0\n  \
-        upstream changelog nvim --from current --to latest\n  \
-        upstream changelog nvim --from v0.10.0\n  \
-        upstream changelog nvim --from v0.10.0 --to v0.11.0")]
+        By default, shows releases newer than the installed version through the latest release \
+        on the tracked channel. Uses glow to render Markdown when available.")]
+    #[command(after_long_help = "EXAMPLE:\n  upstream changelog nvim --from v0.10.0 --to v0.11.0")]
     Changelog {
         /// Installed package name
         name: String,
@@ -304,58 +254,36 @@ pub enum Commands {
     },
 
     /// Search cached or fetched package README docs
-    #[command(long_about = "Search package README documentation.\n\n\
-        Fetches the installed package's upstream README, caches it for offline use, \
-        parses Markdown sections, and opens ranked keyword matches in an interactive \
-        picker with a live preview. If no keywords are provided, sections are shown \
-        in README order. If fetching fails and a cached README exists, \
-        upstream falls back to the cached copy. Use --offline to skip fetching and \
-        search only cached documentation. If glow is installed, Markdown previews \
-        and selected sections are rendered with glow's terminal styling. Use \
-        --fetch [names...] to refresh cached READMEs without opening the picker; \
-        omitting names refreshes all installed packages.\n\n\
-        EXAMPLES:\n  \
-        upstream docs ripgrep\n  \
-        upstream docs ripgrep usage\n  \
-        upstream docs ripgrep --offline usage\n  \
-        upstream docs --fetch\n  \
-        upstream docs --fetch ripgrep bat\n  \
-        upstream docs ripgrep configuration file\n  \
-        upstream docs bat themes syntax")]
+    #[command(long_about = "Search cached or fetched package README docs.\n\n\
+        Opens ranked keyword matches in an interactive picker with a live preview. Without \
+        keywords, sections appear in README order. If fetching fails, Upstream uses the cached \
+        copy when available. Markdown previews use glow when available.")]
+    #[command(
+        after_long_help = "EXAMPLES:\n  upstream docs ripgrep usage\n  upstream docs --fetch ripgrep bat"
+    )]
     Docs {
-        /// Installed package name to search, unless --fetch is refreshing all docs
+        /// Installed package to search
         name: Option<String>,
 
-        /// Use only the cached README and skip network fetching
+        /// Use only the cached README
         #[arg(long, default_value_t = false, conflicts_with = "fetch")]
         offline: bool,
 
-        /// Refresh cached README docs for named packages, or all installed packages when empty
+        /// Refresh READMEs (all installed packages if no names are given)
         #[arg(long, num_args = 0.., value_name = "NAME")]
         fetch: Option<Vec<String>>,
 
-        /// Optional search keywords (joined with spaces)
+        /// Search keywords
         #[arg(num_args(0..), value_delimiter = ' ')]
         keywords: Vec<String>,
     },
     /// Inspect releases, choose an asset, and install it
     #[command(long_about = "Inspect releases, choose an asset, and install it.\n\n\
-        Probe lists compatible release assets for a repository or scraped download page, \
-        opens an interactive asset picker and \
-        installs the selected asset. In AUTO kind mode, probe shows installable asset \
-        kinds for the current platform instead of forcing one kind. Use --dry-run to \
-        follow the same interactive selection and preview flow, but stop before \
-        confirmation, download, installation, or metadata changes.\n\n\
-        EXAMPLES:\n  \
-        upstream probe neovim/neovim\n  \
-        upstream probe https://ziglang.org/download/ -p scraper --limit 20\n  \
-        upstream probe owner/repo --desktop\n  \
-        upstream probe owner/repo --include-incompatible\n  \
-        upstream probe owner/repo --limit 20\n  \
-        upstream probe owner/repo --tag v1.2.3\n  \
-        upstream probe owner/repo -k archive\n  \
-        upstream probe owner/repo --dry-run\n  \
-        upstream probe owner/repo --json")]
+        The interactive picker lists compatible assets from a repository or scraped download \
+        page. In auto mode, it shows all installable asset kinds for the current platform.")]
+    #[command(
+        after_long_help = "EXAMPLE:\n  upstream probe https://ziglang.org/download/ -p scraper --limit 20"
+    )]
     #[command(mut_arg("base_url", |arg| arg.requires(clap::builder::Resettable::<clap::Id>::Reset)))]
     Probe {
         /// Repository identifier or download page URL to inspect
@@ -368,11 +296,11 @@ pub enum Commands {
         #[arg(short, long, value_enum, default_value_t = Channel::Stable)]
         channel: Channel,
 
-        /// Number of releases to inspect instead of only one tag/latest release
+        /// Number of releases to inspect (defaults to one)
         #[arg(short = 'l', long)]
         limit: Option<u32>,
 
-        /// Release tag to inspect exactly
+        /// Release tag to inspect
         #[arg(short = 't', long, value_name = "TAG")]
         tag: Option<String>,
 
@@ -380,11 +308,11 @@ pub enum Commands {
         #[arg(short, long, value_enum, default_value_t = Filetype::Auto)]
         kind: Filetype,
 
-        /// Include assets that do not match the current OS/architecture or selected file type
+        /// Include assets for other platforms or file types
         #[arg(long, default_value_t = false)]
         include_incompatible: bool,
 
-        /// Print probe results as JSON and exit
+        /// Print JSON and skip the interactive picker
         #[arg(short = 'j', long, default_value_t = false)]
         json: bool,
 
@@ -395,26 +323,20 @@ pub enum Commands {
         #[arg(long = "trust", value_enum, default_value_t = TrustMode::BestEffort)]
         trust_mode: TrustMode,
 
-        /// Run the normal interactive selection and preview flow, then stop before installation
+        /// Choose an asset and preview installation
         #[arg(short = 'n', long, default_value_t = false)]
         dry_run: bool,
     },
 
     /// Search provider repositories without installing
     #[command(long_about = "Search provider repositories without installing.\n\n\
-        Search is for discovery and inspection: it prints matching repositories, applies \
-        optional metadata filters, and exits. Use `upstream find` when you want the \
-        interactive search-and-install flow. Defaults to GitHub when provider is omitted.\n\n\
-        EXAMPLES:\n  \
-        upstream search\n  \
-        upstream search ripgrep\n  \
-        upstream search editor --language Rust --min-stars 100 --max-stars 50000\n  \
-        upstream search rip grep --limit 5\n  \
-        upstream search my tool -p github\n  \
-        upstream search cli --topic terminal\n  \
-        upstream search ripgrep --json")]
+        Defaults to GitHub. Use upstream find to select and install a search result \
+        interactively.")]
+    #[command(
+        after_long_help = "EXAMPLE:\n  upstream search editor --language Rust --min-stars 100"
+    )]
     Search {
-        /// Optional query words
+        /// Query words
         #[arg(num_args(0..), value_delimiter = ' ')]
         query_words: Vec<String>,
 
@@ -431,15 +353,7 @@ pub enum Commands {
 
     /// Search repositories interactively and install one
     #[command(long_about = "Search repositories interactively and install one.\n\n\
-        Find runs provider search, opens a result picker, then installs the selected \
-        package using the provider’s default install method. Defaults to GitHub when provider \
-        is omitted.\n\n\
-        EXAMPLES:\n  \
-        upstream find ripgrep\n  \
-        upstream find terminal emulator --limit 20\n  \
-        upstream find cli --language Rust --topic cli\n  \
-        upstream find ripgrep -k binary\n  \
-        upstream find app -p github --desktop --trust none")]
+        Defaults to GitHub and uses the provider’s default install method.")]
     Find {
         /// Query words
         #[arg(required = true, num_args(1..), value_delimiter = ' ')]
@@ -465,21 +379,15 @@ pub enum Commands {
         #[arg(long = "trust", value_enum)]
         trust_mode: Option<TrustMode>,
 
-        /// Preview install resolution without downloading, installing, or writing metadata
+        /// Preview installation without downloading or installing
         #[arg(short = 'n', long, default_value_t = false)]
         dry_run: bool,
     },
 
     /// View and edit config.toml
     #[command(long_about = "View and edit config.toml.\n\n\
-        Config values are stored in TOML under upstream's data directory. Missing keys \
-        use built-in defaults. Unknown keys are rejected when config.toml is loaded. Provider API tokens live in \
-        auth.toml and are managed with `upstream auth`.\n\n\
-        EXAMPLES:\n  \
-        upstream config set download.low_threads=2\n  \
-        upstream config get download.high_threads\n  \
-        upstream config list\n  \
-        upstream config edit")]
+        Missing keys use built-in defaults. Unknown keys are rejected when the file is loaded. \
+        Manage provider tokens with upstream auth.")]
     Config {
         #[command(subcommand)]
         action: ConfigAction,
@@ -487,15 +395,8 @@ pub enum Commands {
 
     /// View and edit auth.toml
     #[command(long_about = "View and edit auth.toml.\n\n\
-        Provider API tokens are stored separately from config.toml so secrets can be \
-        managed without mixing them into public config exports. Unknown keys are rejected when auth.toml is loaded. Use auth set/get/list/edit/reset \
-        to inspect or update provider tokens.\n\n\
-        EXAMPLES:\n  \
-        upstream auth set github.api_token=ghp_xxx\n  \
-        upstream auth get github.api_token\n  \
-        upstream auth list\n  \
-        upstream auth edit\n  \
-        upstream auth reset")]
+        Provider tokens are stored separately from config.toml and excluded from exports. \
+        Unknown keys are rejected when the file is loaded.")]
     Auth {
         #[command(subcommand)]
         action: AuthAction,
@@ -504,17 +405,11 @@ pub enum Commands {
     /// Manage installed package records and launcher entries
     #[command(
         long_about = "Manage installed package records and launcher entries.\n\n\
-        Use these commands to update upstream's stored package metadata. Pin or \
-        unpin a package's upgrade state, rename a local package alias, manage persistent \
-        selection/trust settings, or manually add/remove a desktop launcher entry.\n\n\
-        EXAMPLES:\n  \
-        upstream package pin nvim\n  \
-        upstream package unpin nvim\n  \
-        upstream package rename nvim neovim\n  \
-        upstream package set nvim match_pattern=linux,x86_64 trust_mode=checksum\n  \
-        upstream package get nvim\n  \
-        upstream package add-entry nvim\n  \
-        upstream package rm-entry nvim"
+        Use package settings to change asset selection and trust for future upgrades and \
+        reinstalls. Pins and executable aliases are stored per package."
+    )]
+    #[command(
+        after_long_help = "EXAMPLE:\n  upstream package set nvim match_pattern=linux,x86_64 trust_mode=checksum"
     )]
     Package {
         #[command(subcommand)]
@@ -523,30 +418,17 @@ pub enum Commands {
 
     /// Inspect or remove reusable cached data
     #[command(long_about = "Inspect or remove reusable cached data.\n\n\
-        Upstream keeps source-build workspaces and fetched package documentation under \
-        its cache directory. Listing is read-only. Cleaning removes only known cache \
-        categories and never removes installed packages.\n\n\
-        EXAMPLES:\n  \
-        upstream cache list\n  \
-        upstream cache list --json\n  \
-        upstream cache clean docs\n  \
-        upstream cache clean build source --dry-run\n  \
-        upstream --yes cache clean")]
+        Inspect disk use or clean cached updates, source checkouts, build workspaces, and \
+        READMEs. Cache cleanup preserves installed packages.")]
     Cache {
         #[command(subcommand)]
         action: CacheAction,
     },
 
     /// Manage shell PATH hooks and local upstream data
-    #[command(long_about = "Manage upstream shell integration hooks.\n\n\
-        Use these commands to add, verify, or remove shell PATH hooks and required \
-        upstream directories. Purge is destructive: it removes shell hooks and deletes \
-        the local upstream data directory, including installed package files and metadata.\n\n\
-        EXAMPLES:\n  \
-        upstream hooks init\n  \
-        upstream hooks check\n  \
-        upstream hooks clean\n  \
-        upstream --yes hooks purge")]
+    #[command(long_about = "Manage shell PATH hooks and local upstream data.\n\n\
+        Clean removes shell integration and keeps local data. Purge also deletes the data \
+        directory, including installed packages.")]
     Hooks {
         #[command(subcommand)]
         action: HooksAction,
@@ -554,16 +436,8 @@ pub enum Commands {
 
     /// Import config, trust keys, packages, or a profile
     #[command(long_about = "Import config, trust keys, packages, or a profile.\n\n\
-        Package and profile imports reinstall release and build packages from exported references. \
-        They do not contain installed artifacts, cache contents, or auth \
-        tokens.\n\n\
-        EXAMPLES:\n  \
-        upstream import config ./config.toml\n  \
-        upstream import keys ./minisign.pub\n  \
-        upstream import keys ./cosign.pub\n  \
-        upstream import packages ./packages.json\n  \
-        upstream import packages ./packages.json --latest\n  \
-        upstream import profile ./profile.json")]
+        Package imports restore release and source builds from their exported references.")]
+    #[command(after_long_help = "EXAMPLE:\n  upstream import profile ./profile.json")]
     Import {
         #[command(subcommand)]
         action: ImportAction,
@@ -571,45 +445,27 @@ pub enum Commands {
 
     /// Export config, trust keys, packages, or a profile
     #[command(long_about = "Export config, trust keys, packages, or a profile.\n\n\
-        Package exports contain reinstallable package references, not installed \
-        artifacts. Profile exports combine config, trust keys, and package references for \
-        backup or transfer. Auth tokens are intentionally excluded and remain in auth.toml.\n\n\
-        EXAMPLES:\n  \
-        upstream export config ./config.toml\n  \
-        upstream export keys ./keys.json\n  \
-        upstream export packages ./packages.json\n  \
-        upstream export profile ./profile.json")]
+        Exports exclude auth tokens, installed files, and caches.")]
+    #[command(after_long_help = "EXAMPLE:\n  upstream export profile ./profile.json")]
     Export {
         #[command(subcommand)]
         action: ExportAction,
     },
 
-    /// Run diagnostics to detect installation and integration issues
-    #[command(
-        long_about = "Inspect upstream installation health and package state.\n\n\
-        Checks package paths, symlinks, shell PATH integration, completion directories, \
-        desktop/icon files, and metadata. \
-        Reports a compact summary by default and includes actionable hints. \
-        Use --verbose to print each individual check result. Use --fix to repair \
-        supported issues such as PATH hooks, missing symlinks, executable bits, \
-        executable metadata, and unused config keys. Local data migrations are \
-        applied automatically on startup.\n\n\
-        EXAMPLES:\n  \
-        upstream doctor\n  \
-        upstream doctor --verbose\n  \
-        upstream doctor --fix\n  \
-        upstream doctor nvim ripgrep\n  \
-        upstream doctor --json"
-    )]
+    /// Diagnose installation and integration issues
+    #[command(long_about = "Diagnose installation and integration issues.\n\n\
+        Checks package files, symlinks, shell hooks, completions, desktop entries, and \
+        metadata. Repairs can restore hooks, symlinks, and executable permissions, and remove \
+        unused config keys.")]
     Doctor {
         /// Package names to check (all installed packages if omitted)
         names: Vec<String>,
 
-        /// Print each check result line in addition to summary output
+        /// Show individual check results
         #[arg(long, default_value_t = false)]
         verbose: bool,
 
-        /// Attempt automatic repairs for detected issues
+        /// Repair supported issues
         #[arg(long, default_value_t = false)]
         fix: bool,
 
@@ -672,11 +528,11 @@ pub enum CacheAction {
 
     /// Remove known cache categories
     Clean {
-        /// Cache categories to remove; omitting them removes all known categories
+        /// Cache categories to remove (all if omitted)
         #[arg(value_enum)]
         categories: Vec<CacheKind>,
 
-        /// Preview cache cleanup without deleting anything
+        /// Preview cache cleanup
         #[arg(short = 'n', long, default_value_t = false)]
         dry_run: bool,
     },
@@ -685,11 +541,9 @@ pub enum CacheAction {
 #[derive(Subcommand)]
 pub enum ImportAction {
     /// Replace config.toml from an export
-    #[command(long_about = "Replace config.toml from an exported TOML file.\n\n\
-        The imported file is parsed with the current config schema before it replaces \
-        the active config. Missing keys continue to use built-in defaults.\n\n\
-        EXAMPLE:\n  \
-        upstream import config ./config.toml")]
+    #[command(long_about = "Replace config.toml from an export.\n\n\
+        Validates the file against the current config schema before replacing active settings. \
+        Missing keys use built-in defaults.")]
     Config {
         /// Path to an upstream config TOML file
         path: std::path::PathBuf,
@@ -697,11 +551,7 @@ pub enum ImportAction {
 
     /// Import trusted minisign or cosign public keys
     #[command(long_about = "Import trusted minisign or cosign public keys.\n\n\
-        Imported keys are merged into upstream's trust store and can satisfy future \
-        release-asset verification.\n\n\
-        EXAMPLES:\n  \
-        upstream import keys ./minisign.pub\n  \
-        upstream import keys ./cosign.pub")]
+        Merges keys into the existing trust store.")]
     Keys {
         /// Path to a minisign or cosign public key file
         path: std::path::PathBuf,
@@ -709,38 +559,25 @@ pub enum ImportAction {
 
     /// Install packages from an exported package list
     #[command(long_about = "Install packages from an exported package list.\n\n\
-        Package exports contain package references, not installed files. By default, \
-        upstream reinstalls release packages at their recorded tags and rebuilds build \
-        packages from their recorded tag or branch. Use --latest to re-resolve release \
-        and non-branch build packages.\n\n\
-        EXAMPLES:\n  \
-        upstream import packages ./packages.json\n  \
-        upstream import packages ./packages.json --latest")]
+        Uses recorded tags or branches by default.")]
     Packages {
         /// Path to an upstream packages export
         path: std::path::PathBuf,
 
-        /// Ignore exported tags and re-resolve release and non-branch build packages
+        /// Resolve fresh tags for release and tag-based build packages
         #[arg(long, default_value_t = false)]
         latest: bool,
     },
 
     /// Import config, keys, and packages from a profile
-    #[command(
-        long_about = "Import config, trusted keys, and packages from a profile export.\n\n\
-        Profile imports apply config first, merge trust keys second, then install release \
-        packages and rebuild build packages. By default, package imports use recorded \
-        release tags or source branches. Use --latest to re-resolve release and non-branch \
-        build packages.\n\n\
-        EXAMPLES:\n  \
-        upstream import profile ./profile.json\n  \
-        upstream import profile ./profile.json --latest"
-    )]
+    #[command(long_about = "Import config, keys, and packages from a profile.\n\n\
+        Applies config, merges trust keys, then installs packages from their recorded tags or \
+        branches.")]
     Profile {
         /// Path to an upstream profile export
         path: std::path::PathBuf,
 
-        /// Ignore exported tags and re-resolve release and non-branch build packages
+        /// Resolve fresh tags for release and tag-based build packages
         #[arg(long, default_value_t = false)]
         latest: bool,
     },
@@ -749,11 +586,8 @@ pub enum ImportAction {
 #[derive(Subcommand)]
 pub enum ExportAction {
     /// Export config.toml
-    #[command(long_about = "Export the active upstream config as TOML.\n\n\
-        The export includes config values only. Trust keys, packages, \
-        installed files, and cache contents are not included.\n\n\
-        EXAMPLE:\n  \
-        upstream export config ./config.toml")]
+    #[command(long_about = "Export config.toml.\n\n\
+        Provider tokens stay in auth.toml.")]
     Config {
         /// Output path for the config export
         path: std::path::PathBuf,
@@ -761,9 +595,7 @@ pub enum ExportAction {
 
     /// Export trusted minisign and cosign public keys
     #[command(long_about = "Export trusted minisign and cosign public keys.\n\n\
-        The export can be imported later with `upstream import keys`.\n\n\
-        EXAMPLE:\n  \
-        upstream export keys ./keys.json")]
+        Restore the exported key file with `upstream import keys`.")]
     Keys {
         /// Output path for the keys export
         path: std::path::PathBuf,
@@ -771,25 +603,15 @@ pub enum ExportAction {
 
     /// Export installed package references
     #[command(long_about = "Export installed package references.\n\n\
-        The output records enough source and version information for `upstream import \
-        packages` to reinstall release and build packages. It does not include installed files, \
-        build artifacts or cache contents.\n\n\
-        EXAMPLE:\n  \
-        upstream export packages ./packages.json")]
+        Records the sources and versions needed to reinstall release and build packages.")]
     Packages {
         /// Output path for the packages export
         path: std::path::PathBuf,
     },
 
     /// Export config, trust keys, and package references
-    #[command(
-        long_about = "Export config, trust keys, and installed package references.\n\n\
-        The output is a portable profile for restoring upstream settings, trust keys, \
-        and release and build package references. It does not include installed artifacts, \
-        or cache contents.\n\n\
-        EXAMPLE:\n  \
-        upstream export profile ./profile.json"
-    )]
+    #[command(long_about = "Export config, trust keys, and package references.\n\n\
+        Excludes auth tokens, installed files, and caches.")]
     Profile {
         /// Output path for the profile export
         path: std::path::PathBuf,
@@ -798,42 +620,28 @@ pub enum ExportAction {
 
 #[derive(Subcommand)]
 pub enum HooksAction {
-    /// Install shell PATH hooks
+    /// Install shell PATH hooks and create required directories
     #[command(
-        long_about = "Install upstream shell PATH hooks and create required local directories.\n\n\
-        Hooks add upstream's managed bin directory to your shell PATH so installed \
-        command-line packages can be run by name.\n\n\
-        EXAMPLE:\n  \
-        upstream hooks init"
+        long_about = "Install shell PATH hooks and create required directories.\n\n\
+        Adds Upstream’s managed bin directory to your PATH so installed tools can be run by \
+        name."
     )]
     Init,
 
-    /// Check shell PATH hooks
-    #[command(
-        long_about = "Check upstream shell PATH hooks and required local directories.\n\n\
-        This is a read-only check. Use `upstream doctor --fix` for broader automatic \
-        repairs.\n\n\
-        EXAMPLE:\n  \
-        upstream hooks check"
-    )]
+    /// Check shell PATH hooks and required directories
+    #[command(long_about = "Check shell PATH hooks and required directories.\n\n\
+        Run `upstream doctor --fix` to repair supported issues.")]
     Check,
 
     /// Remove shell PATH hooks
-    #[command(
-        long_about = "Remove upstream shell PATH hooks without deleting installed package data.\n\n\
-        Installed files and metadata under upstream's data directory are preserved.\n\n\
-        EXAMPLE:\n  \
-        upstream hooks clean"
-    )]
+    #[command(long_about = "Remove shell PATH hooks.\n\n\
+        Keeps installed packages and local data.")]
     Clean,
 
     /// Remove hooks and delete the local upstream data directory
     #[command(
-        long_about = "Remove upstream shell PATH hooks and delete the local upstream data directory.\n\n\
-        This deletes installed package files, metadata, caches, config, and \
-        trust keys under ~/.upstream. Pass global --yes to skip the confirmation prompt.\n\n\
-        EXAMPLE:\n  \
-        upstream --yes hooks purge"
+        long_about = "Remove hooks and delete the local upstream data directory.\n\n\
+        Deletes installed packages, metadata, caches, config, and trust keys."
     )]
     Purge,
 }
@@ -841,108 +649,78 @@ pub enum HooksAction {
 #[derive(Subcommand)]
 pub enum ConfigAction {
     /// Set configuration values
-    #[command(long_about = "Set one or more configuration values.\n\n\
-        Use dot notation for nested keys. Multiple key=value pairs can be set at once. \
-        Values are parsed as TOML literals where possible, so strings, booleans, and numbers \
-        can be set without editing the file manually.\n\n\
-        EXAMPLES:\n  \
-        upstream config set download.low_threads=2\n  \
-        upstream config set download.high_threads=4")]
+    #[command(long_about = "Set configuration values.\n\n\
+        Parses values as TOML literals where possible.")]
+    #[command(
+        after_long_help = "EXAMPLE:\n  upstream config set download.low_threads=2 download.high_threads=4"
+    )]
     Set {
-        /// Configuration assignments (format: key.path=value)
+        /// Assignments in key.path=value form
         #[arg(required = true)]
         keys: Vec<String>,
     },
 
     /// Get configuration values
-    #[command(long_about = "Retrieve one or more configuration values.\n\n\
-        Use dot notation to access nested keys. Missing keys are reported individually \
-        when multiple keys are requested.\n\n\
-        EXAMPLES:\n  \
-        upstream config get download.high_threads\n  \
-        upstream config get download.low_threads download.high_threads")]
+    #[command(long_about = "Get configuration values.\n\n\
+        Missing keys are reported individually when requesting multiple keys.")]
     Get {
-        /// Configuration keys to retrieve (format: key.path)
+        /// Keys in dot notation
         #[arg(required = true)]
         keys: Vec<String>,
     },
 
     /// List current configuration values
     #[command(long_about = "List current configuration values.\n\n\
-        Values are flattened to dot-notation keys and shown through the configured pager \
-        when output is long.\n\n\
-        EXAMPLE:\n  \
-        upstream config list")]
+        Nested keys are displayed in dot notation.")]
     List,
 
     /// Open config.toml in your default editor
     #[command(long_about = "Open config.toml in your default editor.\n\n\
-        Uses EDITOR, then VISUAL, then a platform default. After the editor exits, \
-        upstream reloads the config and reports whether it can still be parsed.\n\n\
-        EXAMPLE:\n  \
-        upstream config edit")]
+        Uses EDITOR, then VISUAL, then a platform default. Upstream validates the edited file \
+        after the editor exits successfully.")]
     Edit,
 
     /// Reset config.toml to defaults
-    #[command(long_about = "Reset config.toml to upstream defaults.\n\n\
-        This replaces configured values after confirmation. Installed packages, trust keys, \
-        and caches are not removed.\n\n\
-        EXAMPLE:\n  \
-        upstream config reset")]
+    #[command(long_about = "Reset config.toml to defaults.\n\n\
+        Prompts before replacing configured values.")]
     Reset,
 }
 
 #[derive(Subcommand)]
 pub enum AuthAction {
     /// Set provider API tokens
-    #[command(long_about = "Set one or more provider API tokens.\n\n\
-        Use dot notation for provider keys. Multiple key=value pairs can be set at once. \
-        Values are parsed as TOML literals where possible, so strings can be written \
-        without editing auth.toml manually.\n\n\
-        EXAMPLES:\n  \
-        upstream auth set github.api_token=ghp_xxx\n  \
-        upstream auth set gitlab.api_token=glpat_xxx")]
+    #[command(long_about = "Set provider API tokens.\n\n\
+        Accepts multiple assignments in one invocation.")]
+    #[command(after_long_help = "EXAMPLE:\n  upstream auth set github.api_token=ghp_xxx")]
     Set {
-        /// Auth assignments (format: key.path=value)
+        /// Assignments in key.path=value form
         #[arg(required = true)]
         keys: Vec<String>,
     },
 
     /// Get provider API tokens
-    #[command(long_about = "Retrieve one or more provider API tokens.\n\n\
-        Use dot notation to access nested keys. Missing keys are reported individually \
-        when multiple keys are requested.\n\n\
-        EXAMPLES:\n  \
-        upstream auth get github.api_token\n  \
-        upstream auth get gitlab.api_token gitea.api_token")]
+    #[command(long_about = "Get provider API tokens.\n\n\
+        Missing keys are reported individually when requesting multiple keys.")]
     Get {
-        /// Auth keys to retrieve (format: key.path)
+        /// Keys in dot notation
         #[arg(required = true)]
         keys: Vec<String>,
     },
 
     /// List current provider API tokens
     #[command(long_about = "List current provider API tokens.\n\n\
-        Values are flattened to dot-notation keys and shown through the configured pager \
-        when output is long.\n\n\
-        EXAMPLE:\n  \
-        upstream auth list")]
+        Keys are displayed in dot notation.")]
     List,
 
     /// Open auth.toml in your default editor
     #[command(long_about = "Open auth.toml in your default editor.\n\n\
-        Uses EDITOR, then VISUAL, then a platform default. After the editor exits, \
-        upstream reloads auth.toml and reports whether it can still be parsed.\n\n\
-        EXAMPLE:\n  \
-        upstream auth edit")]
+        Uses EDITOR, then VISUAL, then a platform default. Upstream validates the edited file \
+        after the editor exits successfully.")]
     Edit,
 
     /// Reset auth.toml to defaults
-    #[command(long_about = "Reset auth.toml to upstream defaults.\n\n\
-        This clears configured provider API tokens after confirmation. It does not \
-        affect package metadata, trust keys, or installed files.\n\n\
-        EXAMPLE:\n  \
-        upstream auth reset")]
+    #[command(long_about = "Reset auth.toml to defaults.\n\n\
+        Prompts before clearing all configured provider tokens.")]
     Reset,
 }
 
@@ -950,7 +728,7 @@ const PACKAGE_SETTINGS_HELP: &str = "Settings:\n  match_pattern           Prefer
 
 #[derive(Subcommand)]
 pub enum PackageAction {
-    /// Set user-controlled settings for an installed package
+    /// Set package settings
     #[command(after_help = PACKAGE_SETTINGS_HELP)]
     Set {
         /// Installed package name
@@ -961,13 +739,13 @@ pub enum PackageAction {
         settings: Vec<String>,
     },
 
-    /// Show user-controlled settings for an installed package
+    /// Show package settings
     #[command(after_help = PACKAGE_SETTINGS_HELP)]
     Get {
         /// Installed package name
         name: String,
 
-        /// Settings to show; omitting keys shows all settings
+        /// Settings to show (all if omitted)
         #[arg(value_enum, hide_possible_values = true)]
         keys: Vec<PackageSettingKey>,
 
@@ -976,7 +754,7 @@ pub enum PackageAction {
         json: bool,
     },
 
-    /// Clear user-controlled settings for an installed package
+    /// Clear package settings
     Unset {
         /// Installed package name
         name: String,
@@ -986,34 +764,26 @@ pub enum PackageAction {
         keys: Vec<PackageSettingKey>,
     },
 
-    /// Mark an installed package as pinned
-    #[command(long_about = "Mark an installed package as pinned.\n\n\
-        This updates package metadata so the package is skipped during \
-        'upstream upgrade' operations.\n\n\
-        EXAMPLE:\n  \
-        upstream package pin nvim")]
+    /// Pin a package to skip it during upgrades
+    #[command(long_about = "Pin a package to skip it during upgrades.\n\n\
+        The pin applies to bulk upgrades and upgrades that name the package.")]
     Pin {
-        /// Name of package to pin
+        /// Installed package name
         name: String,
     },
 
-    /// Clear the pinned flag on an installed package
-    #[command(long_about = "Clear the pinned flag on an installed package.\n\n\
-        This updates package metadata so the package can be included in future \
-        upgrade operations.\n\n\
-        EXAMPLE:\n  \
-        upstream package unpin nvim")]
+    /// Unpin a package to allow upgrades
+    #[command(long_about = "Unpin a package to allow upgrades.\n\n\
+        The next upgrade uses the package’s existing release channel or source branch.")]
     Unpin {
-        /// Name of package to unpin
+        /// Installed package name
         name: String,
     },
 
     /// Rename an installed executable alias
     #[command(long_about = "Rename an installed executable alias.\n\n\
-        This changes the local command name used by upstream and updates the corresponding \
-        runtime alias when possible. It does not change the package identity or reinstall it.\n\n\
-        EXAMPLE:\n  \
-        upstream package rename nvim neovim")]
+        Changes the local command name while preserving the package’s identity.")]
+    #[command(after_long_help = "EXAMPLE:\n  upstream package rename nvim neovim")]
     Rename {
         /// Existing package alias
         old_name: String,
@@ -1025,11 +795,8 @@ pub enum PackageAction {
     /// Add a desktop launcher entry for an installed package
     #[command(
         long_about = "Add a desktop launcher entry for an installed package.\n\n\
-        This re-runs upstream's desktop entry creation flow, including AppImage \
-        extraction, embedded .desktop metadata, icon lookup, launcher file writing, \
-        and stored package metadata updates.\n\n\
-        EXAMPLE:\n  \
-        upstream package add-entry nvim"
+        Uses embedded desktop metadata and icons when available. Upstream can extract \
+        AppImages to locate their launcher files."
     )]
     AddEntry {
         /// Installed package name
@@ -1038,10 +805,7 @@ pub enum PackageAction {
 
     /// Remove an upstream-managed desktop launcher entry
     #[command(long_about = "Remove an upstream-managed desktop launcher entry.\n\n\
-        This removes the launcher entry and any stored icon metadata owned by upstream. \
-        It does not uninstall package files.\n\n\
-        EXAMPLE:\n  \
-        upstream package rm-entry nvim")]
+        Removes launcher icon metadata and keeps the package installed.")]
     RmEntry {
         /// Installed package name
         name: String,
