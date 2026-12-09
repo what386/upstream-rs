@@ -1,6 +1,6 @@
 [package]
 name = "upstream-rs"
-version = "2.27.5"
+version = "2.28.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 readme = "README.md"
@@ -123,7 +123,10 @@ winapi = { version = "0.3", features = [
     "knownfolders",
     "combaseapi",
 ] }
-windows-sys = { version = "0.101", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.101", features = [
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
 winreg = "0.56"
 
 
