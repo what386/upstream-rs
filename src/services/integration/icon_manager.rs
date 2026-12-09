@@ -4,6 +4,7 @@ use crate::{models::common::enums::Filetype, utils::static_paths::UpstreamPaths}
 use anyhow::{Result, anyhow};
 use std::fs;
 use std::path::{Path, PathBuf};
+use walkdir::WalkDir;
 
 macro_rules! message {
     ($cb:expr, $($arg:tt)*) => {{
@@ -264,29 +265,30 @@ impl<'a> IconManager<'a> {
             vec![&name_lower]
         };
 
+        let extracted_icons: Vec<_> =
+            Self::extracted_icons(dir, &["svg", "png", "xpm", "ico"]).collect();
         let mut all_candidates = Vec::new();
 
-        // Name-matched candidates (case-insensitive via lowercased variants)
+        // Keep the name-matched and generic candidates in their scoring order.
         for variant in &name_variants {
-            for ext in [".svg", ".png", ".xpm", ".ico"] {
-                let exact_match = dir.join(format!("{}{}", variant, ext));
-                if exact_match.exists() {
-                    all_candidates.push(exact_match);
-                }
-
-                if let Ok(entries) =
-                    glob::glob(&format!("{}/**/*{}*{}", dir.display(), variant, ext))
-                {
-                    all_candidates.extend(entries.flatten());
-                }
+            for ext in ["svg", "png", "xpm", "ico"] {
+                all_candidates.extend(extracted_icons.iter().filter(|path| {
+                    path.extension().is_some_and(|extension| extension == ext)
+                        && path
+                            .file_stem()
+                            .and_then(|stem| stem.to_str())
+                            .is_some_and(|stem| stem.contains(*variant))
+                }));
             }
         }
 
         // Generic fallbacks include PNGs such as icon.png and bundled app artwork.
-        for ext in [".svg", ".png", ".ico"] {
-            if let Ok(entries) = glob::glob(&format!("{}/**/*{}", dir.display(), ext)) {
-                all_candidates.extend(entries.flatten());
-            }
+        for ext in ["svg", "png", "ico"] {
+            all_candidates.extend(
+                extracted_icons
+                    .iter()
+                    .filter(|path| path.extension().is_some_and(|extension| extension == ext)),
+            );
         }
 
         if all_candidates.is_empty() {
@@ -297,7 +299,8 @@ impl<'a> IconManager<'a> {
         all_candidates.dedup();
         let best = all_candidates
             .into_iter()
-            .max_by_key(|path| Self::score_icon(path, name));
+            .max_by_key(|path| Self::score_icon(path, name))
+            .cloned();
 
         if let Some(ref path) = best {
             message!(
@@ -308,6 +311,24 @@ impl<'a> IconManager<'a> {
         }
 
         best
+    }
+
+    pub(super) fn extracted_icons(dir: &Path, formats: &[&str]) -> impl Iterator<Item = PathBuf> {
+        WalkDir::new(dir)
+            .min_depth(1)
+            .follow_links(!cfg!(windows))
+            .sort_by_file_name()
+            .into_iter()
+            .filter_map(Result::ok)
+            .filter(move |entry| {
+                entry.file_type().is_file()
+                    && entry.path().extension().is_some_and(|extension| {
+                        formats
+                            .iter()
+                            .any(|format| extension.eq_ignore_ascii_case(format))
+                    })
+            })
+            .map(walkdir::DirEntry::into_path)
     }
 
     fn search_embedded_icon<H>(dir: &Path, message_callback: &mut Option<H>) -> Option<PathBuf>

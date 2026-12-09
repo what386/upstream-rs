@@ -60,9 +60,8 @@ impl PlatformDesktopHandler {
     async fn add_icon<H>(
         &self,
         paths: &UpstreamPaths,
-        name: &str,
+        package: &Package,
         path: &Path,
-        filetype: &Filetype,
         output_dir: &Path,
         message_callback: &mut Option<H>,
     ) -> Result<Option<PathBuf>>
@@ -73,14 +72,20 @@ impl PlatformDesktopHandler {
             #[cfg(target_os = "linux")]
             Self::Linux(handler) => {
                 handler
-                    .add_icon(paths, name, path, filetype, output_dir, message_callback)
+                    .add_icon(
+                        paths,
+                        package.primary_executable_name(),
+                        path,
+                        &package.filetype,
+                        output_dir,
+                        message_callback,
+                    )
                     .await
             }
             #[cfg(windows)]
             Self::Windows(handler) => {
-                handler
-                    .add_icon(paths, name, path, filetype, output_dir, message_callback)
-                    .await
+                let _ = paths;
+                handler.add_icon(package, path, output_dir, message_callback)
             }
             #[cfg(target_os = "macos")]
             Self::Unsupported => Err(anyhow!("Desktop integration is unsupported on macOS")),
@@ -453,9 +458,8 @@ impl<'a> DesktopManager<'a> {
             .backend
             .add_icon(
                 self.paths,
-                package.primary_executable_name(),
+                package,
                 &install_path,
-                &package.filetype,
                 &self.paths.state.icons_dir,
                 message_callback,
             )
@@ -534,9 +538,8 @@ impl<'a> DesktopManager<'a> {
             .backend
             .add_icon(
                 self.paths,
-                final_package.primary_executable_name(),
+                staged_package,
                 staged_install_path,
-                &final_package.filetype,
                 icons_dir,
                 message_callback,
             )

@@ -1,9 +1,13 @@
 use super::super::StagedDesktopEntry;
 use super::WindowsDesktopHandler;
 use crate::{
-    models::common::{DesktopEntry, enums::Filetype},
+    models::{
+        common::{DesktopEntry, enums::Filetype},
+        upstream::Package,
+    },
     providers::assets::filenames::filesystem_name,
-    utils::static_paths::UpstreamPaths,
+    services::integration::IconManager,
+    utils::{filesystem::atomic_ops::write_atomic, static_paths::UpstreamPaths},
 };
 use anyhow::{Context, Result, anyhow};
 use std::{
@@ -11,10 +15,50 @@ use std::{
     os::windows::ffi::OsStrExt,
     path::{Path, PathBuf},
     process::Command,
+    ptr::null_mut,
 };
-use windows_sys::Win32::UI::Shell::{SHCNE_CREATE, SHCNF_PATHW, SHChangeNotify};
+use windows_sys::Win32::UI::{
+    Shell::{ExtractIconExW, SHCNE_CREATE, SHCNF_PATHW, SHChangeNotify},
+    WindowsAndMessaging::DestroyIcon,
+};
 
 impl WindowsDesktopHandler {
+    pub(in super::super) fn add_icon<H>(
+        &self,
+        package: &Package,
+        install_path: &Path,
+        output_dir: &Path,
+        message_callback: &mut Option<H>,
+    ) -> Result<Option<PathBuf>>
+    where
+        H: FnMut(&str),
+    {
+        let Some(executable) = package.primary_executable() else {
+            return Ok(None);
+        };
+        if has_icon(&executable.path) {
+            if let Some(callback) = message_callback {
+                callback("Using the executable's embedded icon");
+            }
+            // The shortcut points at the final executable. Only copied files
+            // belong in the package's managed icon path.
+            return Ok(None);
+        }
+
+        let repo_name = package.repo_slug.trim_end_matches('/').rsplit('/').next();
+        let executable_stem = executable.path.file_stem().and_then(|stem| stem.to_str());
+        let Some(icon) = find_bundled_icon(install_path, executable_stem, repo_name) else {
+            return Ok(None);
+        };
+
+        let destination = output_dir.join(format!("{}.ico", package.storage_key()));
+        write_atomic(&destination, &fs::read(&icon)?)?;
+        if let Some(callback) = message_callback {
+            callback(&format!("Selected Windows icon: {}", icon.display()));
+        }
+        Ok(Some(destination))
+    }
+
     pub(in super::super) fn notify_shortcuts_created(directory: &Path) -> Result<()> {
         for entry in fs::read_dir(directory)? {
             let entry = entry?;
@@ -260,12 +304,13 @@ impl WindowsDesktopHandler {
             script.push(format!("$Shortcut.WorkingDirectory = '{working_dir}'"));
         }
 
-        if let Some(icon) = icon_path {
-            script.push(format!(
-                "$Shortcut.IconLocation = '{},0'",
-                quote(&icon.display().to_string())
-            ));
-        }
+        // Always set the location so an existing shortcut drops any stale override.
+        // Use the final executable path even when reading metadata from staging.
+        let icon = icon_path.unwrap_or(exec_path);
+        script.push(format!(
+            "$Shortcut.IconLocation = '{},0'",
+            quote(&icon.display().to_string())
+        ));
 
         script.push("$Shortcut.Save()".to_string());
         script.push(format!("Get-ChildItem -LiteralPath '{directory_arg}' -Filter '*.lnk.launch.json' -File | Remove-Item -Force"));
@@ -310,6 +355,53 @@ impl WindowsDesktopHandler {
     }
 }
 
+fn has_icon(path: &Path) -> bool {
+    let path: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let mut icon = null_mut();
+    // The path is null-terminated and the output has space for one icon.
+    unsafe {
+        ExtractIconExW(path.as_ptr(), 0, &mut icon, null_mut(), 1);
+        if icon.is_null() {
+            return false;
+        }
+        DestroyIcon(icon);
+    }
+    true
+}
+
+fn find_bundled_icon(
+    root: &Path,
+    executable_stem: Option<&str>,
+    repo_name: Option<&str>,
+) -> Option<PathBuf> {
+    if !root.is_dir() {
+        return None;
+    }
+
+    let names: Vec<_> = [executable_stem, repo_name, Some("icon")]
+        .into_iter()
+        .flatten()
+        .map(normalize_icon_name)
+        .filter(|name| !name.is_empty())
+        .collect();
+    IconManager::extracted_icons(root, &["ico"])
+        .filter_map(|path| {
+            let stem = normalize_icon_name(path.file_stem()?.to_str()?);
+            let rank = names.iter().position(|name| *name == stem)?;
+            let depth = path.components().count();
+            has_icon(&path).then_some((rank, depth, path))
+        })
+        .min()
+        .map(|(_, _, path)| path)
+}
+
+fn normalize_icon_name(name: &str) -> String {
+    name.chars()
+        .filter(|character| character.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -350,6 +442,36 @@ mod tests {
         WindowsDesktopHandler::remove_entry(&paths, new_id).unwrap();
         assert!(!renamed.exists());
         assert!(!DesktopManager::entry_exists(&paths, new_id).unwrap());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn matches_bundled_windows_icon_across_punctuation_and_case() {
+        let root = temp_root("upstream-windows-icon", "bundled");
+        let images = root.join("resources/images");
+        fs::create_dir_all(&images).unwrap();
+        fs::write(images.join("OrcaSlicer.svg"), b"<svg/>").unwrap();
+        fs::write(images.join("OrcaSlicer.icns"), b"icns").unwrap();
+
+        // A 16×16, 32-bit ICO using a bitmap with an opaque alpha channel.
+        let mut ico = vec![0, 0, 1, 0, 1, 0, 16, 16, 0, 0, 1, 0, 32, 0];
+        ico.extend_from_slice(&1128u32.to_le_bytes()); // DIB header, pixels and mask
+        ico.extend_from_slice(&22u32.to_le_bytes()); // Image data offset
+        for field in [40u32, 16, 32, 0x0020_0001, 0, 1024, 0, 0, 0, 0] {
+            ico.extend_from_slice(&field.to_le_bytes());
+        }
+        ico.extend_from_slice(&[255; 1024]);
+        ico.extend_from_slice(&[0; 64]);
+        fs::write(images.join("fan_icon.ico"), &ico).unwrap();
+        assert_eq!(find_bundled_icon(&root, Some("orca-slicer"), None), None);
+
+        fs::write(root.join("icon.ico"), &ico).unwrap();
+        let matching = images.join("OrcaSlicer.ICO");
+        fs::write(&matching, &ico).unwrap();
+        assert_eq!(
+            find_bundled_icon(&root, Some("orca-slicer"), None),
+            Some(matching)
+        );
         fs::remove_dir_all(root).unwrap();
     }
 }
