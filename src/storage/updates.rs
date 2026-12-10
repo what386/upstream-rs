@@ -468,7 +468,6 @@ mod tests {
         let result = PackageRemover::new(paths).remove(
             &mut database,
             "a",
-            false,
             true,
             &mut None::<fn(&str)>,
             &mut None::<fn(&str, PackageProgressEvent)>,

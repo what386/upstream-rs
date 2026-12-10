@@ -252,7 +252,7 @@ pub(in crate::routines::doctor) fn check_untracked_package_artifacts(
             ),
         );
         report.hint(format!(
-            "Remove stale symlinks from '{}' or run package removals with --purge.",
+            "Remove stale symlinks from '{}'.",
             paths.state.symlinks_dir.display()
         ));
     }

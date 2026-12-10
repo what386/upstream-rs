@@ -16,7 +16,6 @@ pub enum PackagePhase {
     RebuildingFromSource,
     RemovingPackage,
     RemovingMetadata,
-    PurgingPackageData,
     RollingBack,
     RestoringSnapshot,
 }
@@ -40,7 +39,6 @@ impl PackagePhase {
             Self::RebuildingFromSource => "Rebuilding from source ...",
             Self::RemovingPackage => "Removing package ...",
             Self::RemovingMetadata => "Removing metadata ...",
-            Self::PurgingPackageData => "Purging package data ...",
             Self::RollingBack => "Rolling back ...",
             Self::RestoringSnapshot => "Restoring snapshot ...",
         }
