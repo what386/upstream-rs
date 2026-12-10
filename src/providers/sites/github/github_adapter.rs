@@ -23,20 +23,6 @@ impl GithubAdapter {
         Self { client }
     }
 
-    pub async fn download_asset<F>(
-        &self,
-        asset: &Asset,
-        destination_path: &Path,
-        dl_callback: &mut Option<F>,
-    ) -> Result<()>
-    where
-        F: FnMut(u64, u64),
-    {
-        self.client
-            .download_file(asset, destination_path, dl_callback)
-            .await
-    }
-
     pub async fn get_release_by_tag(&self, slug: &str, tag: &str) -> Result<Release> {
         match self.client.get_release_by_tag(slug, tag).await {
             Ok(dto) => Ok(self.convert_release(dto)),
@@ -285,10 +271,11 @@ impl ReleaseProvider for GithubAdapter {
         &self,
         asset: &Asset,
         destination_path: &Path,
-        dl_callback: Option<&mut (dyn FnMut(u64, u64) + '_)>,
+        mut dl_callback: Option<&mut (dyn FnMut(u64, u64) + '_)>,
     ) -> Result<()> {
-        let mut forwarded = dl_callback;
-        GithubAdapter::download_asset(self, asset, destination_path, &mut forwarded).await
+        self.client
+            .download_file(asset, destination_path, &mut dl_callback)
+            .await
     }
 }
 
