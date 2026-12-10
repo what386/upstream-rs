@@ -9,7 +9,6 @@ pub struct AuthUpdater<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthSetResult {
     pub key: String,
-    pub display_value: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,10 +33,7 @@ impl<'a> AuthUpdater<'a> {
 
         self.auth_storage.try_set_value(&key_path, &value)?;
 
-        Ok(AuthSetResult {
-            key: key_path,
-            display_value: value,
-        })
+        Ok(AuthSetResult { key: key_path })
     }
 
     pub fn get_key(&self, get_key: &str) -> Result<String> {
@@ -59,7 +55,14 @@ impl<'a> AuthUpdater<'a> {
         for set_key in set_keys {
             match self.set_key(set_key) {
                 Ok(result) => applied.push(result),
-                Err(err) => failures.push((set_key.clone(), err.to_string())),
+                Err(err) => {
+                    let key = set_key
+                        .split_once('=')
+                        .map(|(key, _)| key.trim())
+                        .filter(|key| AuthStorage::is_auth_key(key))
+                        .unwrap_or("assignment");
+                    failures.push((key.to_owned(), err.to_string()));
+                }
             }
         }
 
@@ -85,8 +88,7 @@ impl<'a> AuthUpdater<'a> {
 
         if parts.len() != 2 {
             return Err(anyhow::anyhow!(
-                "Invalid set_key format. Expected 'key.path=value', got '{}'",
-                set_key
+                "Invalid assignment format. Expected 'key.path=value'"
             ));
         }
 
@@ -95,6 +97,10 @@ impl<'a> AuthUpdater<'a> {
 
         if key_path.is_empty() {
             return Err(anyhow::anyhow!("Key path cannot be empty"));
+        }
+
+        if !AuthStorage::is_auth_key(key_path) {
+            return Err(anyhow::anyhow!("Unsupported auth key path"));
         }
 
         Ok((key_path.to_string(), value.to_string()))
@@ -183,6 +189,8 @@ mod tests {
         let result = updater.set_bulk(&keys);
         assert_eq!(result.applied.len(), 2);
         assert_eq!(result.failures.len(), 1);
+        assert!(!format!("{result:?}").contains("badformat"));
+        assert!(!format!("{result:?}").contains("ghp_abc"));
         let github = updater.get_key("github.api_token").expect("github key");
         let gitlab = updater.get_key("gitlab.api_token").expect("gitlab key");
         assert_eq!(github, "ghp_abc");

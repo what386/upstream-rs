@@ -5,10 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::models::upstream::AuthenticationConfig;
-use crate::utils::filesystem::atomic_ops::write_atomic;
-
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
+use crate::utils::filesystem::atomic_ops::write_atomic_private;
 
 const AUTH_KEYS: &[&str] = &["github.api_token", "gitlab.api_token", "gitea.api_token"];
 
@@ -31,12 +28,13 @@ impl AuthStorage {
 
     /// Loads sensitive provider credentials from auth.toml if it exists.
     pub fn load_auth(&mut self) -> Result<()> {
-        if !self.auth_file.exists() {
-            return Ok(());
-        }
-
-        let toml_str = fs::read_to_string(&self.auth_file).context("Failed to load auth file")?;
-        self.auth = toml::from_str(&toml_str).context("Tried to parse an invalid auth file")?;
+        let toml_str = match fs::read_to_string(&self.auth_file) {
+            Ok(contents) => contents,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(err) => return Err(err).context("Failed to load auth file"),
+        };
+        self.auth = toml::from_str(&toml_str)
+            .map_err(|_| anyhow!("Tried to parse an invalid auth file"))?;
         Ok(())
     }
 
@@ -44,13 +42,8 @@ impl AuthStorage {
     pub fn save_auth(&self) -> Result<()> {
         let toml = toml::to_string_pretty(&self.auth).context("Failed to serialize auth")?;
 
-        write_atomic(&self.auth_file, toml.as_bytes())
-            .with_context(|| format!("Failed to save auth to '{}'", self.auth_file.display()))?;
-
-        #[cfg(unix)]
-        set_auth_permissions(&self.auth_file)?;
-
-        Ok(())
+        write_atomic_private(&self.auth_file, toml.as_bytes())
+            .with_context(|| format!("Failed to save auth to '{}'", self.auth_file.display()))
     }
 
     pub fn get_auth(&self) -> &AuthenticationConfig {
@@ -92,8 +85,15 @@ impl AuthStorage {
         let parsed_value = self.convert_value(value)?;
         current.insert(final_key[0].to_string(), parsed_value);
 
-        self.auth = root.try_into().context("Failed to update auth")?;
-        self.save_auth().context("Failed to save auth")
+        let auth = root
+            .try_into()
+            .map_err(|_| anyhow!("Invalid value for auth key '{}'", key_path))?;
+        let previous = std::mem::replace(&mut self.auth, auth);
+        if let Err(error) = self.save_auth() {
+            self.auth = previous;
+            return Err(error.context("Failed to save auth"));
+        }
+        Ok(())
     }
 
     pub fn try_get_value<T>(&self, key_path: &str) -> Result<T>
@@ -194,13 +194,6 @@ fn public_auth_value(auth: &AuthenticationConfig) -> Result<toml::Value> {
     toml::Value::try_from(auth).context("Failed to serialize auth")
 }
 
-#[cfg(unix)]
-fn set_auth_permissions(auth_file: &Path) -> Result<()> {
-    fs::set_permissions(auth_file, fs::Permissions::from_mode(0o600))?;
-
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::AuthStorage;
@@ -294,6 +287,24 @@ mod tests {
         let mode = fs::metadata(&path).expect("metadata").permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
 
+        cleanup(&path).expect("cleanup");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn load_auth_preserves_existing_permissions() {
+        let path = temp_auth_file("read-permissions");
+        fs::create_dir_all(path.parent().expect("parent")).expect("create parent");
+        AuthStorage::new(&path)
+            .expect("create storage")
+            .save_auth()
+            .expect("save auth");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).expect("set test mode");
+
+        AuthStorage::new(&path).expect("load auth");
+
+        let mode = fs::metadata(&path).expect("metadata").permissions().mode() & 0o777;
+        assert_eq!(mode, 0o640);
         cleanup(&path).expect("cleanup");
     }
 }

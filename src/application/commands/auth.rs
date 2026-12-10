@@ -24,6 +24,12 @@ pub fn run_set(set_keys: Vec<String>, paths: &UpstreamPaths) -> Result<()> {
         for (key, err) in &results.failures {
             output::status_line(Status::Fail, key, err);
         }
+        if !results.failures.is_empty() {
+            return Err(anyhow!(
+                "{} auth assignment(s) failed",
+                results.failures.len()
+            ));
+        }
     } else {
         let applied = auth_updater.set_key(&set_keys[0])?;
         output::status_line(Status::Ok, &applied.key, "updated");
