@@ -1,8 +1,26 @@
 # Changelog — upstream-cli
 
-*Generated on 2026-12-09*
+*Generated on 2026-12-10*
 
 _Generated on 2026-11-16_
+
+## 2.28.1 — 2026-12-10
+
+### Changes
+
+- fix: download DotSlash payloads without forge credentials
+- fix: signature verification skipping digests in manifest
+- fix: tar extraction writing through symlinks
+- BREAKING: remove --purge option for uninstalls
+- fix: scope forge API tokens to their configured origin
+- fix: strip forge credentials from cross-origin download redirects
+- fix: redact tokens in auth set errors and logs
+- fix: return a nonzero status when any auth set assignment fails
+- fix: write auth.toml with owner-only permissions from creation on Unix
+- fix: reject command alias collisions before activating packages
+- fix: reject occupied package destinations without replacing existing binaries
+- fix: roll back only runtime links and files created by failed activations
+
 
 ## 2.28.0 — 2026-12-09
 
