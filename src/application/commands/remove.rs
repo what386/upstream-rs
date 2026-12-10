@@ -64,13 +64,7 @@ fn render_remove_progress_row(
     format!(" {name:<name_width$}{status}")
 }
 
-pub fn run(
-    names: Vec<String>,
-    purge: bool,
-    force: bool,
-    dry_run: bool,
-    paths: &UpstreamPaths,
-) -> Result<()> {
+pub fn run(names: Vec<String>, force: bool, dry_run: bool, paths: &UpstreamPaths) -> Result<()> {
     let mut package_database = PackageDatabase::open(&paths.metadata.packages_database_file)?;
 
     if names.is_empty() {
@@ -82,10 +76,10 @@ pub fn run(
     let mut package_remover = RemoveOperation::new(&mut package_database, paths);
 
     if dry_run {
-        return run_dry_run(names, purge, &mut package_remover);
+        return run_dry_run(&names, &package_remover);
     }
 
-    let impact_rows = package_remover.transaction_impact_rows(&names, purge)?;
+    let impact_rows = package_remover.transaction_impact_rows(&names)?;
     let impact = impact_rows
         .iter()
         .fold(DiskImpact::empty(), |total, (_, _, impact)| {
@@ -182,7 +176,6 @@ pub fn run(
 
     let bulk_result = package_remover.remove_bulk(
         &names,
-        &purge,
         &force,
         &mut message_callback,
         &mut overall_progress_callback,
@@ -229,14 +222,9 @@ pub fn run(
     Ok(())
 }
 
-fn run_dry_run(
-    names: Vec<String>,
-    purge: bool,
-    package_remover: &mut RemoveOperation<'_>,
-) -> Result<()> {
+fn run_dry_run(names: &[String], package_remover: &RemoveOperation<'_>) -> Result<()> {
     println!("{}", output::title("Remove preview"));
-    output::kv("Purge", if purge { "yes" } else { "no" });
-    let preview = package_remover.preview_bulk(&names, purge);
+    let preview = package_remover.preview_bulk(names);
     output::print_disk_impact_with_size_rows(&preview.impact, &[], false);
     let estimate_failed = preview
         .items
@@ -250,7 +238,6 @@ fn run_dry_run(
         ));
     }
 
-    output::action_note("resolve only (no remove, no purge, no metadata changes)");
     println!();
 
     let mut planned = 0_u32;
@@ -259,15 +246,7 @@ fn run_dry_run(
         match item.status {
             RemovePreviewStatus::Planned => {
                 planned += 1;
-                output::status_line(
-                    Status::Plan,
-                    &item.name,
-                    if purge {
-                        "remove package files + purge app-owned data"
-                    } else {
-                        "remove package files"
-                    },
-                );
+                output::status_line(Status::Plan, &item.name, "remove package files");
             }
             RemovePreviewStatus::Failed { error } => {
                 failed += 1;

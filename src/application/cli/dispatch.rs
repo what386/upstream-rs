@@ -113,10 +113,9 @@ impl Cli {
 
             Commands::Remove {
                 names,
-                purge: purge_option,
                 force,
                 dry_run,
-            } => commands::remove::run(names, purge_option, force, dry_run, paths),
+            } => commands::remove::run(names, force, dry_run, paths),
 
             Commands::Reinstall {
                 names,

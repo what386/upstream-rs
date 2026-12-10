@@ -55,7 +55,6 @@ impl<'a> RemoveOperation<'a> {
     pub fn remove_bulk<H, G, P>(
         &mut self,
         package_names: &Vec<String>,
-        purge_option: &bool,
         force_option: &bool,
         message_callback: &mut Option<H>,
         overall_progress_callback: &mut Option<G>,
@@ -87,7 +86,6 @@ impl<'a> RemoveOperation<'a> {
             match self
                 .remove_single(
                     package_name,
-                    purge_option,
                     force_option,
                     message_callback,
                     progress_callback,
@@ -138,14 +136,14 @@ impl<'a> RemoveOperation<'a> {
         Ok((removed, failures))
     }
 
-    pub fn preview_bulk(&self, package_names: &[String], purge_option: bool) -> RemovePreview {
+    pub fn preview_bulk(&self, package_names: &[String]) -> RemovePreview {
         let mut impact = DiskImpact::empty();
         let mut items = Vec::with_capacity(package_names.len());
 
         for package_name in package_names {
             match self.package_database.get_package(package_name) {
                 Ok(Some(package)) => {
-                    impact = impact + self.remover.estimate_remove_impact(&package, purge_option);
+                    impact = impact + self.remover.estimate_remove_impact(&package);
                     items.push(RemovePreviewItem {
                         name: package_name.clone(),
                         status: RemovePreviewStatus::Planned,
@@ -172,7 +170,6 @@ impl<'a> RemoveOperation<'a> {
     pub fn transaction_impact_rows(
         &self,
         package_names: &[String],
-        purge_option: bool,
     ) -> Result<Vec<(String, String, DiskImpact)>> {
         package_names
             .iter()
@@ -185,7 +182,7 @@ impl<'a> RemoveOperation<'a> {
                 Ok((
                     package.id.clone(),
                     package.version.to_string(),
-                    self.remover.estimate_remove_impact(&package, purge_option),
+                    self.remover.estimate_remove_impact(&package),
                 ))
             })
             .collect()
@@ -194,7 +191,6 @@ impl<'a> RemoveOperation<'a> {
     pub fn remove_single<H, P>(
         &mut self,
         package_name: &str,
-        purge_option: &bool,
         force_option: &bool,
         message_callback: &mut Option<H>,
         progress_callback: &mut Option<P>,
@@ -206,7 +202,6 @@ impl<'a> RemoveOperation<'a> {
         self.remover.remove(
             self.package_database,
             package_name,
-            *purge_option,
             *force_option,
             message_callback,
             progress_callback,
@@ -251,7 +246,7 @@ mod tests {
         let mut remove_progress: Option<fn(&str, PackageProgressEvent)> = None;
 
         let err = op
-            .remove_single("missing", &false, &false, &mut msg, &mut remove_progress)
+            .remove_single("missing", &false, &mut msg, &mut remove_progress)
             .expect_err("missing package");
 
         assert!(err.to_string().contains("is not installed"));
@@ -281,7 +276,6 @@ mod tests {
         let (removed, failed) = op
             .remove_bulk(
                 &names,
-                &false,
                 &false,
                 &mut msg,
                 &mut progress,
@@ -333,7 +327,7 @@ mod tests {
         let mut msg = Some(|_: &str| {});
         let mut progress: Option<fn(&str, PackageProgressEvent)> = None;
 
-        op.remove_single("tool", &false, &false, &mut msg, &mut progress)
+        op.remove_single("tool", &false, &mut msg, &mut progress)
             .expect("remove package");
 
         assert!(!install_path.exists());
@@ -378,14 +372,11 @@ mod tests {
 
             storage.upsert_package(&package).unwrap();
             let mut op = RemoveOperation::new(&mut storage, &paths);
-            let preview = op
-                .transaction_impact_rows(&[query.to_string()], false)
-                .unwrap();
+            let preview = op.transaction_impact_rows(&[query.to_string()]).unwrap();
 
             assert_eq!(preview[0].0, package.id);
             op.remove_single(
                 query,
-                &false,
                 &false,
                 &mut None::<fn(&str)>,
                 &mut None::<fn(&str, PackageProgressEvent)>,
@@ -420,7 +411,7 @@ mod tests {
         storage.upsert_package(&package).expect("store package");
         let op = RemoveOperation::new(&mut storage, &paths);
 
-        let preview = op.preview_bulk(&["tool".to_string(), "missing".to_string()], false);
+        let preview = op.preview_bulk(&["tool".to_string(), "missing".to_string()]);
         assert_eq!(preview.items[0].name, "tool");
         assert!(matches!(
             preview.items[0].status,
@@ -448,7 +439,7 @@ mod tests {
         let op = RemoveOperation::new(&mut storage, &paths);
 
         let names = vec!["a".to_string(), "b".to_string()];
-        let preview = op.preview_bulk(&names, false);
+        let preview = op.preview_bulk(&names);
         assert_eq!(preview.items.len(), 2);
         assert!(
             preview

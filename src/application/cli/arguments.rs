@@ -105,15 +105,11 @@ pub enum Commands {
 
     /// Remove installed package files and metadata
     #[command(long_about = "Remove installed package files and metadata.\n\n\
-        Removes shell and desktop integration and keeps reusable package caches by default.")]
+        Removes shell and desktop integration. Keeps reusable package caches and application data.")]
     #[command(visible_alias = "uninstall")]
     Remove {
         /// Names of packages to remove
         names: Vec<String>,
-
-        /// Also remove package-owned cache data
-        #[arg(long, default_value_t = false)]
-        purge: bool,
 
         /// Remove metadata even when uninstall cleanup fails
         #[arg(short = 'f', long, default_value_t = false)]
