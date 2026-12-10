@@ -1,5 +1,5 @@
 //! Handle requests that bypass the runtime, configuration, migrations, locks, and logging.
-use anyhow::Result;
+use anyhow::{Result, anyhow};
 use clap::Parser;
 
 use upstream_rs::{
@@ -15,7 +15,13 @@ use upstream_rs::{
 };
 
 pub fn run() -> Result<Option<Cli>> {
-    let raw_args = std::env::args().skip(1).collect::<Vec<_>>();
+    let raw_args = std::env::args_os()
+        .skip(1)
+        .map(|arg| {
+            arg.into_string()
+                .map_err(|_| anyhow!("Invalid UTF-8 in command-line argument"))
+        })
+        .collect::<Result<Vec<_>>>()?;
     if let Some(index) = raw_args.iter().position(|arg| arg == "__complete") {
         completion::run(&raw_args[index + 1..])?;
         return Ok(None);
