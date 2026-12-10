@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, anyhow};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::utils::filesystem::path_exists_no_follow;
 
@@ -44,6 +44,68 @@ impl<'a> SymlinkManager<'a> {
 
     pub fn new(symlinks_dir: &'a Path) -> Self {
         Self { symlinks_dir }
+    }
+
+    pub(crate) fn link_paths(&self, name: &str) -> Vec<PathBuf> {
+        let base = self.symlinks_dir.join(name);
+        let link = Self::platform_link_path(&base);
+        if link == base {
+            vec![link]
+        } else {
+            vec![link, base]
+        }
+    }
+
+    pub(crate) fn create_link(&self, exec_path: &Path, name: &str) -> Result<PathBuf> {
+        anyhow::ensure!(
+            exec_path.is_file(),
+            "Target file not found: {}",
+            exec_path.display()
+        );
+        let paths = self.link_paths(name);
+        for path in &paths {
+            anyhow::ensure!(
+                !path_exists_no_follow(path)?,
+                "Runtime link '{}' already exists",
+                path.display()
+            );
+        }
+        Self::create_symlink(exec_path, &paths[0])?;
+        Ok(paths.into_iter().next().expect("primary runtime link path"))
+    }
+
+    pub(crate) fn points_to(link: &Path, target: &Path) -> Result<bool> {
+        #[cfg(unix)]
+        {
+            let raw = match fs::read_link(link) {
+                Ok(raw) => raw,
+                Err(err)
+                    if matches!(
+                        err.kind(),
+                        std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidInput
+                    ) =>
+                {
+                    return Ok(false);
+                }
+                Err(err) => return Err(err.into()),
+            };
+            let actual = link.parent().expect("runtime link parent").join(raw);
+            Ok(actual == target
+                || actual
+                    .canonicalize()
+                    .ok()
+                    .zip(target.canonicalize().ok())
+                    .is_some_and(|(a, b)| a == b))
+        }
+        #[cfg(windows)]
+        {
+            if !target.is_file()
+                || !fs::symlink_metadata(link).is_ok_and(|metadata| metadata.is_file())
+            {
+                return Ok(false);
+            }
+            Ok(same_file::is_same_file(link, target)?)
+        }
     }
 
     /// Creates a symbolic link in the symlinks directory pointing to the target file
@@ -113,12 +175,12 @@ impl<'a> SymlinkManager<'a> {
     }
 
     #[cfg(unix)]
-    fn create_symlink(target_path: &Path, symlink: &Path) -> Result<()> {
+    pub(crate) fn create_symlink(target_path: &Path, symlink: &Path) -> Result<()> {
         std::os::unix::fs::symlink(target_path, symlink).context("Failed to create symlink")
     }
 
     #[cfg(windows)]
-    fn create_symlink(target_path: &Path, link: &Path) -> Result<()> {
+    pub(crate) fn create_symlink(target_path: &Path, link: &Path) -> Result<()> {
         fs::hard_link(target_path, link).context("Failed to create hardlink")
     }
 }

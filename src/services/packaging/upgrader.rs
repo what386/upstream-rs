@@ -762,8 +762,6 @@ mod tests {
         fs::write(&old_icon_path, b"old icon").expect("write old icon");
         let mut previous = test_package("tool", install_path.clone());
         previous.icon_path = Some(old_icon_path.clone());
-        let mut partial = test_package("tool", install_path.clone());
-        partial.icon_path = Some(new_icon_path.clone());
         let completion_path = paths.integration.bash_completions_dir.join("tool");
         fs::write(&completion_path, b"old completion").expect("write old completion");
         fs::create_dir_all(&paths.integration.nushell_completions_dir).unwrap();
@@ -776,7 +774,18 @@ mod tests {
         recovery_guard
             .move_integrations(&paths)
             .expect("move integrations");
-        recovery_guard.set_partial_package(partial);
+        crate::services::integration::SymlinkManager::new(&paths.state.symlinks_dir)
+            .add_link(&install_path, "tool")
+            .expect("create runtime link");
+        for path in [
+            &install_path,
+            &completion_path,
+            &nushell_path,
+            &desktop_path,
+            &new_icon_path,
+        ] {
+            recovery_guard.record_activated_path(path.clone());
+        }
         fs::write(&completion_path, b"new completion").expect("write new completion");
         fs::write(&nushell_path, b"new Nushell completion").unwrap();
         fs::write(&desktop_path, b"new desktop").expect("write new desktop");

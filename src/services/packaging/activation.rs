@@ -8,14 +8,16 @@ use crate::{
         integration::{
             CompletionManager, DesktopManager, ShellManager, SymlinkManager, UnitManager,
         },
-        packaging::{
-            PackagePhase, PackageProgressEvent, PackageRemover, staging::InstallWorkspace,
-        },
+        packaging::{PackagePhase, PackageProgressEvent, staging::InstallWorkspace},
     },
     storage::database::PackageDatabase,
-    utils::{filesystem::safe_move, static_paths::UpstreamPaths},
+    utils::{
+        filesystem::{path_exists_no_follow, safe_move},
+        static_paths::UpstreamPaths,
+    },
 };
 use std::{
+    collections::{HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
     time::Instant,
@@ -124,28 +126,21 @@ impl PreparedInstall {
             .as_ref()
             .ok_or_else(|| anyhow!("Prepared package has no final install path"))?;
 
-        if let Some(parent) = final_install_path.parent() {
-            fs::create_dir_all(parent).with_context(|| {
-                format!(
-                    "Failed to create final install parent '{}'",
-                    parent.display()
-                )
-            })?;
-        }
-
-        safe_move::move_file_or_dir(staged_install_path, final_install_path).with_context(
-            || {
-                format!(
-                    "Failed to activate prepared package from '{}' to '{}'",
-                    staged_install_path.display(),
-                    final_install_path.display()
-                )
-            },
-        )?;
+        move_into_vacant_path(staged_install_path, final_install_path).with_context(|| {
+            format!(
+                "Failed to activate prepared package from '{}' to '{}'",
+                staged_install_path.display(),
+                final_install_path.display()
+            )
+        })?;
         Ok(package)
     }
 
-    fn install_completions(&self, paths: &UpstreamPaths) -> Result<()> {
+    fn install_completions(
+        &self,
+        paths: &UpstreamPaths,
+        activated: &mut Vec<PathBuf>,
+    ) -> Result<()> {
         if !self.workspace.integration.shell_completions {
             return Ok(());
         }
@@ -162,28 +157,24 @@ impl PreparedInstall {
                 continue;
             }
 
-            if let Some(parent) = destination.parent() {
-                fs::create_dir_all(parent).with_context(|| {
-                    format!(
-                        "Failed to create completion directory '{}'",
-                        parent.display()
-                    )
-                })?;
-            }
-
-            safe_move::move_file_or_dir(&source, &destination).with_context(|| {
+            move_into_vacant_path(&source, &destination).with_context(|| {
                 format!(
                     "Failed to activate completion '{}' at '{}'",
                     source.display(),
                     destination.display()
                 )
             })?;
+            activated.push(destination);
         }
 
         Ok(())
     }
 
-    fn install_desktop_artifacts(&self, paths: &UpstreamPaths) -> Result<()> {
+    fn install_desktop_artifacts(
+        &self,
+        paths: &UpstreamPaths,
+        activated: &mut Vec<PathBuf>,
+    ) -> Result<()> {
         if let Some(staged_icon_path) = self.final_icon_path.as_ref().and_then(|final_icon| {
             final_icon
                 .file_name()
@@ -195,38 +186,28 @@ impl PreparedInstall {
                 .as_ref()
                 .expect("staged icon has a final path");
 
-            if let Some(parent) = final_icon_path.parent() {
-                fs::create_dir_all(parent).with_context(|| {
-                    format!("Failed to create icon directory '{}'", parent.display())
-                })?;
-            }
-
-            safe_move::move_file_or_dir(&staged_icon_path, final_icon_path).with_context(|| {
+            move_into_vacant_path(&staged_icon_path, final_icon_path).with_context(|| {
                 format!(
                     "Failed to activate prepared icon '{}' at '{}'",
                     staged_icon_path.display(),
                     final_icon_path.display()
                 )
             })?;
+            activated.push(final_icon_path.clone());
         }
 
         if let Some(staged_desktop_path) = self.staged_desktop_path.as_ref()
             && staged_desktop_path.exists()
         {
             let destination = DesktopManager::managed_entry_path(paths, &self.package.id)?;
-            if let Some(parent) = destination.parent() {
-                fs::create_dir_all(parent).with_context(|| {
-                    format!("Failed to create desktop directory '{}'", parent.display())
-                })?;
-            }
-
-            safe_move::move_file_or_dir(staged_desktop_path, &destination).with_context(|| {
+            move_into_vacant_path(staged_desktop_path, &destination).with_context(|| {
                 format!(
                     "Failed to activate prepared desktop entry '{}' at '{}'",
                     staged_desktop_path.display(),
                     destination.display()
                 )
             })?;
+            activated.push(destination.clone());
             #[cfg(windows)]
             {
                 DesktopManager::remove_legacy_entry(paths, &self.package.id)?;
@@ -238,16 +219,71 @@ impl PreparedInstall {
     }
 }
 
+fn check_alias_name(name: &str) -> Result<()> {
+    anyhow::ensure!(
+        Path::new(name).file_name() == Some(std::ffi::OsStr::new(name)),
+        "Invalid runtime link name '{name}'"
+    );
+    Ok(())
+}
+
+fn collision_path(path: &Path) -> PathBuf {
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        PathBuf::from(path.to_string_lossy().to_lowercase())
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        path.to_path_buf()
+    }
+}
+
+fn check_payload_owner(installed: &[Package], package_id: &str, destination: &Path) -> Result<()> {
+    let destination_key = collision_path(destination);
+    for package in installed {
+        if package.id != package_id
+            && let Some(path) = &package.install_path
+        {
+            let existing = collision_path(path);
+            if destination_key.starts_with(&existing) || existing.starts_with(&destination_key) {
+                bail!(
+                    "Activation destination '{}' overlaps the installation of package '{}'",
+                    destination.display(),
+                    package.id
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_vacant_path(destination: &Path) -> Result<()> {
+    anyhow::ensure!(
+        !path_exists_no_follow(destination)?,
+        "Activation destination '{}' already exists",
+        destination.display()
+    );
+    Ok(())
+}
+
+fn move_into_vacant_path(source: &Path, destination: &Path) -> Result<()> {
+    check_vacant_path(destination)?;
+    if let Some(parent) = destination.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    safe_move::move_file_or_dir(source, destination)
+}
+
 #[derive(Debug)]
 pub struct ReplacementBackup {
     previous_package: Package,
-    partially_installed_package: Option<Package>,
     original_install_path: PathBuf,
     backup_dir: PathBuf,
     package_backup_path: PathBuf,
-    integration_destinations: Vec<PathBuf>,
     moved_integrations: Vec<(PathBuf, PathBuf)>,
-    runtime_link_activated: bool,
+    removed_links: Vec<(PathBuf, PathBuf)>,
+    activated_paths: Vec<PathBuf>,
+    units_attempted: bool,
 }
 
 #[derive(Debug)]
@@ -287,13 +323,13 @@ impl ReplacementBackup {
 
         Ok(Self {
             previous_package,
-            partially_installed_package: None,
             original_install_path,
             package_backup_path: backup_dir.join("package").join(file_name),
             backup_dir,
-            integration_destinations: Vec::new(),
             moved_integrations: Vec::new(),
-            runtime_link_activated: false,
+            removed_links: Vec::new(),
+            activated_paths: Vec::new(),
+            units_attempted: false,
         })
     }
 
@@ -313,7 +349,6 @@ impl ReplacementBackup {
     }
 
     fn move_integration(&mut self, original: PathBuf, category: &str) -> Result<()> {
-        self.integration_destinations.push(original.clone());
         match fs::symlink_metadata(&original) {
             Ok(_) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -371,12 +406,9 @@ impl ReplacementBackup {
         Ok(())
     }
 
-    pub fn set_partial_package(&mut self, package: Package) {
-        self.partially_installed_package = Some(package);
-    }
-
-    fn mark_runtime_link_activated(&mut self) {
-        self.runtime_link_activated = true;
+    #[cfg(test)]
+    pub(super) fn record_activated_path(&mut self, path: PathBuf) {
+        self.activated_paths.push(path);
     }
 }
 
@@ -403,60 +435,96 @@ impl<'a> PackageActivator<'a> {
         Self { paths }
     }
 
-    fn undo_activation<H>(
+    fn check_activation_aliases(
         &self,
+        installed: &[Package],
         package: &Package,
-        runtime_link_activated: bool,
-        message_callback: &mut Option<H>,
-    ) -> Result<()>
-    where
-        H: FnMut(&str),
-    {
-        let mut errors = Vec::new();
-        if runtime_link_activated {
-            for executable in &package.executables {
-                if let Err(error) = SymlinkManager::new(&self.paths.state.symlinks_dir)
-                    .remove_link(&executable.name)
-                {
-                    errors.push(format!(
-                        "failed to remove runtime link '{}': {error:#}",
-                        executable.name
-                    ));
+        previous_links: &[(PathBuf, PathBuf)],
+        replacing: bool,
+    ) -> Result<()> {
+        let manager = SymlinkManager::new(&self.paths.state.symlinks_dir);
+        let mut reserved_paths = HashMap::new();
+        for installed_package in installed {
+            if replacing && installed_package.id == package.id {
+                continue;
+            }
+            for executable in &installed_package.executables {
+                for path in manager.link_paths(&executable.name) {
+                    reserved_paths.insert(collision_path(&path), &installed_package.id);
                 }
             }
         }
 
-        if let Err(error) = UnitManager::new(self.paths).remove(&package.id) {
+        let previous_paths: HashSet<_> = previous_links
+            .iter()
+            .map(|(path, _)| collision_path(path))
+            .collect();
+        let mut link_names = HashSet::new();
+        for executable in &package.executables {
+            let alias = &executable.name;
+            check_alias_name(alias)?;
+            for path in manager.link_paths(alias) {
+                let key = collision_path(&path);
+                if let Some(owner) = reserved_paths.get(&key) {
+                    bail!("Command alias '{alias}' is already owned by package '{owner}'");
+                }
+                let was_owned = previous_paths.contains(&key);
+                anyhow::ensure!(
+                    link_names.insert(key),
+                    "Duplicate runtime link '{}'",
+                    path.display()
+                );
+                if path_exists_no_follow(&path)? {
+                    anyhow::ensure!(
+                        was_owned,
+                        "Runtime link '{}' already exists",
+                        path.display()
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn runtime_links_for_replacement(&self, package: &Package) -> Result<Vec<(PathBuf, PathBuf)>> {
+        let manager = SymlinkManager::new(&self.paths.state.symlinks_dir);
+        let mut links = Vec::new();
+        for executable in &package.executables {
+            check_alias_name(&executable.name)?;
+            for path in manager.link_paths(&executable.name) {
+                if path_exists_no_follow(&path)? {
+                    anyhow::ensure!(
+                        SymlinkManager::points_to(&path, &executable.path)?,
+                        "Runtime link '{}' does not belong to package '{}'",
+                        path.display(),
+                        package.id
+                    );
+                    if !links.iter().any(|(link, _)| link == &path) {
+                        links.push((path, executable.path.clone()));
+                    }
+                }
+            }
+        }
+        Ok(links)
+    }
+
+    fn undo_activation(
+        &self,
+        package_id: &str,
+        activated_paths: &[PathBuf],
+        units_attempted: bool,
+    ) -> Result<()> {
+        let mut errors = Vec::new();
+        if units_attempted && let Err(error) = UnitManager::new(self.paths).remove(package_id) {
             errors.push(format!("failed to remove user units: {error:#}"));
         }
-
-        if let Err(error) = CompletionManager::new(self.paths)
-            .remove_for_package(package.primary_executable_name(), message_callback)
-        {
-            errors.push(format!("failed to remove completions: {error:#}"));
-        }
-
-        #[cfg(not(target_os = "macos"))]
-        if let Err(error) = DesktopManager::remove_entry(self.paths, &package.id) {
-            errors.push(format!("failed to remove desktop entry: {error:#}"));
-        }
-
-        if let Some(icon_path) = package.icon_path.as_ref()
-            && let Err(error) = Self::remove_path_if_exists(icon_path)
-        {
-            errors.push(format!(
-                "failed to remove icon '{}': {error:#}",
-                icon_path.display()
-            ));
-        }
-
-        if let Some(install_path) = package.install_path.as_ref()
-            && let Err(error) = Self::remove_path_if_exists(install_path)
-        {
-            errors.push(format!(
-                "failed to remove package '{}': {error:#}",
-                install_path.display()
-            ));
+        for path in activated_paths.iter().rev() {
+            if let Err(error) = Self::remove_path_if_exists(path) {
+                errors.push(format!(
+                    "failed to undo activation at '{}': {error:#}",
+                    path.display()
+                ));
+            }
         }
 
         if errors.is_empty() {
@@ -567,6 +635,24 @@ impl<'a> PackageActivator<'a> {
         cancellation::check()?;
         let started = Instant::now();
         tracing::debug!("Package activation started");
+        let installed = package_database.list_packages()?;
+        anyhow::ensure!(
+            installed
+                .iter()
+                .all(|package| package.id != prepared.package.id),
+            "Package '{}' is already installed",
+            prepared.package.id
+        );
+        self.check_activation_aliases(&installed, &prepared.package, &[], false)
+            .context("Failed to activate runtime link")?;
+        let destination = prepared
+            .package
+            .install_path
+            .as_deref()
+            .ok_or_else(|| anyhow!("Prepared package has no install path"))?;
+        let destination = prepared.remap_path(self.paths, destination)?;
+        check_payload_owner(&installed, &prepared.package.id, &destination)?;
+        check_vacant_path(&destination)?;
         let auto_desktop =
             add_entry.is_none() && DesktopManager::should_auto_integrate(&prepared.package);
 
@@ -592,31 +678,33 @@ impl<'a> PackageActivator<'a> {
         }
 
         let updated_package = prepared.activate_payload(self.paths)?;
-        let mut runtime_link_activated = false;
+        let mut activated_paths: Vec<_> = updated_package.install_path.iter().cloned().collect();
+        let mut units_attempted = false;
         let activation_result = (|| {
+            let links = SymlinkManager::new(&self.paths.state.symlinks_dir);
             for executable in &updated_package.executables {
-                runtime_link_activated = true;
-                SymlinkManager::new(&self.paths.state.symlinks_dir)
-                    .add_link(&executable.path, &executable.name)
-                    .context("Failed to activate runtime link")?;
+                activated_paths.push(
+                    links
+                        .create_link(&executable.path, &executable.name)
+                        .context("Failed to activate runtime link")?,
+                );
             }
 
-            prepared.install_completions(self.paths)?;
+            prepared.install_completions(self.paths, &mut activated_paths)?;
+            units_attempted = true;
             UnitManager::new(self.paths)
                 .install(&updated_package, &prepared.workspace.units_dir)?;
             if prepared.staged_desktop_path.is_some() {
-                prepared.install_desktop_artifacts(self.paths)?;
+                prepared.install_desktop_artifacts(self.paths, &mut activated_paths)?;
             }
 
             Ok::<(), anyhow::Error>(())
         })();
 
         if let Err(error) = activation_result {
-            if let Err(cleanup) = self.undo_activation(
-                &updated_package,
-                runtime_link_activated,
-                &mut None::<fn(&str)>,
-            ) {
+            if let Err(cleanup) =
+                self.undo_activation(&updated_package.id, &activated_paths, units_attempted)
+            {
                 return Err(anyhow!(
                     "{error:#}. Additionally failed to undo partial install activation: {cleanup:#}"
                 ));
@@ -640,11 +728,7 @@ impl<'a> PackageActivator<'a> {
         };
 
         if let Err(error) = persist_result {
-            let _ = self.undo_activation(
-                &updated_package,
-                runtime_link_activated,
-                &mut None::<fn(&str)>,
-            );
+            let _ = self.undo_activation(&updated_package.id, &activated_paths, units_attempted);
 
             return Err(error).context(format!(
                 "Failed to save package '{}' to storage",
@@ -658,11 +742,7 @@ impl<'a> PackageActivator<'a> {
             .regenerate_paths(package_database, self.paths)
         {
             let _ = package_database.remove_package(&updated_package.id);
-            let _ = self.undo_activation(
-                &updated_package,
-                runtime_link_activated,
-                &mut None::<fn(&str)>,
-            );
+            let _ = self.undo_activation(&updated_package.id, &activated_paths, units_attempted);
 
             return Err(error).context(format!(
                 "Failed to refresh shell PATH after installing '{}'",
@@ -705,6 +785,14 @@ impl<'a> PackageActivator<'a> {
         cancellation::check()?;
         let started = Instant::now();
         tracing::debug!("Package replacement activation started");
+        anyhow::ensure!(
+            previous_package.id == prepared.package.id,
+            "Replacement package ID does not match the installed package"
+        );
+        let previous_links = self.runtime_links_for_replacement(previous_package)?;
+        let installed =
+            PackageDatabase::open(&self.paths.metadata.packages_database_file)?.list_packages()?;
+        self.check_activation_aliases(&installed, &prepared.package, &previous_links, true)?;
         if restore_desktop {
             prepared
                 .prepare_desktop_data(self.paths, message_callback)
@@ -729,13 +817,10 @@ impl<'a> PackageActivator<'a> {
             .as_ref()
             .ok_or_else(|| anyhow!("Prepared replacement has no final install path"))?;
 
-        if final_install_path != &original_install_path
-            && fs::symlink_metadata(final_install_path).is_ok()
-        {
-            bail!(
-                "Prepared replacement path '{}' already exists",
-                final_install_path.display()
-            );
+        check_payload_owner(&installed, &previous_package.id, &original_install_path)?;
+        check_payload_owner(&installed, &previous_package.id, final_install_path)?;
+        if final_install_path != &original_install_path {
+            check_vacant_path(final_install_path)?;
         }
 
         let backup_dir = Self::backup_dir(self.paths, &previous_package.id)?;
@@ -757,7 +842,6 @@ impl<'a> PackageActivator<'a> {
                 backup_dir.display()
             )
         })?;
-        backup.set_partial_package(updated_package.clone());
         if let Err(error) = backup.move_integrations(self.paths) {
             return self.restore_after_failure(
                 backup,
@@ -776,6 +860,21 @@ impl<'a> PackageActivator<'a> {
             );
         }
 
+        for (path, target) in previous_links {
+            if let Err(error) = fs::remove_file(&path) {
+                return self.restore_after_failure(
+                    backup,
+                    anyhow::Error::from(error).context(format!(
+                        "Failed to remove previous runtime link '{}'",
+                        path.display()
+                    )),
+                    "Failed to activate prepared replacement",
+                    message_callback,
+                );
+            }
+            backup.removed_links.push((path, target));
+        }
+
         let updated_package = match prepared.activate_payload(self.paths) {
             Ok(package) => package,
             Err(error) => {
@@ -788,35 +887,25 @@ impl<'a> PackageActivator<'a> {
             }
         };
 
-        backup.set_partial_package(updated_package.clone());
-        for executable in &previous_package.executables {
-            if let Err(error) =
-                SymlinkManager::new(&self.paths.state.symlinks_dir).remove_link(&executable.name)
-            {
-                return self.restore_after_failure(
-                    backup,
-                    error.context("Failed to remove previous runtime link"),
-                    "Failed to activate prepared replacement",
-                    message_callback,
-                );
-            }
-        }
-
-        backup.mark_runtime_link_activated();
+        backup
+            .activated_paths
+            .extend(updated_package.install_path.iter().cloned());
+        let links = SymlinkManager::new(&self.paths.state.symlinks_dir);
         for executable in &updated_package.executables {
-            if let Err(error) = SymlinkManager::new(&self.paths.state.symlinks_dir)
-                .add_link(&executable.path, &executable.name)
-            {
-                return self.restore_after_failure(
-                    backup,
-                    error.context("Failed to activate runtime link"),
-                    "Failed to activate prepared replacement",
-                    message_callback,
-                );
+            match links.create_link(&executable.path, &executable.name) {
+                Ok(link) => backup.activated_paths.push(link),
+                Err(error) => {
+                    return self.restore_after_failure(
+                        backup,
+                        error.context("Failed to activate runtime link"),
+                        "Failed to activate prepared replacement",
+                        message_callback,
+                    );
+                }
             }
         }
 
-        if let Err(error) = prepared.install_completions(self.paths) {
+        if let Err(error) = prepared.install_completions(self.paths, &mut backup.activated_paths) {
             return self.restore_after_failure(
                 backup,
                 error,
@@ -825,6 +914,7 @@ impl<'a> PackageActivator<'a> {
             );
         }
 
+        backup.units_attempted = true;
         if let Err(error) =
             UnitManager::new(self.paths).install(&updated_package, &prepared.workspace.units_dir)
         {
@@ -842,7 +932,9 @@ impl<'a> PackageActivator<'a> {
                 PackageProgressEvent::Phase(PackagePhase::CreatingRuntimeLinks)
             );
 
-            if let Err(error) = prepared.install_desktop_artifacts(self.paths) {
+            if let Err(error) =
+                prepared.install_desktop_artifacts(self.paths, &mut backup.activated_paths)
+            {
                 progress!(
                     progress_callback,
                     PackageProgressEvent::Phase(PackagePhase::RollingBack)
@@ -855,8 +947,6 @@ impl<'a> PackageActivator<'a> {
                     message_callback,
                 );
             }
-
-            backup.set_partial_package(updated_package.clone());
         }
 
         tracing::debug!(
@@ -912,18 +1002,18 @@ impl<'a> PackageActivator<'a> {
         );
 
         let mut errors = Vec::new();
-        if let Some(package) = backup.partially_installed_package.as_ref()
-            && let Err(error) =
-                self.undo_activation(package, backup.runtime_link_activated, message_callback)
-        {
+        if let Err(error) = self.undo_activation(
+            &backup.previous_package.id,
+            &backup.activated_paths,
+            backup.units_attempted,
+        ) {
             errors.push(format!("failed to undo replacement activation: {error:#}"));
         }
 
         if fs::symlink_metadata(&backup.original_install_path).is_err() {
-            if let Err(error) = safe_move::move_file_or_dir(
-                &backup.package_backup_path,
-                &backup.original_install_path,
-            ) {
+            if let Err(error) =
+                move_into_vacant_path(&backup.package_backup_path, &backup.original_install_path)
+            {
                 errors.push(format!("failed to restore active package: {error:#}"));
             }
         } else if fs::symlink_metadata(&backup.package_backup_path).is_ok() {
@@ -933,10 +1023,16 @@ impl<'a> PackageActivator<'a> {
             ));
         }
 
-        if let Err(error) = PackageRemover::new(self.paths)
-            .restore_runtime_integrations(&backup.previous_package, message_callback)
-        {
-            errors.push(format!("failed to restore runtime integrations: {error:#}"));
+        for (path, target) in &backup.removed_links {
+            if let Some(callback) = message_callback.as_mut() {
+                callback(&format!("Restoring runtime link '{}'", path.display()));
+            }
+            if let Err(error) = SymlinkManager::create_symlink(target, path) {
+                errors.push(format!(
+                    "failed to restore runtime link '{}': {error:#}",
+                    path.display()
+                ));
+            }
         }
 
         for (original, stored) in backup.moved_integrations.iter().rev() {
@@ -950,7 +1046,7 @@ impl<'a> PackageActivator<'a> {
                 continue;
             }
 
-            if let Err(error) = safe_move::move_file_or_dir(stored, original) {
+            if let Err(error) = move_into_vacant_path(stored, original) {
                 errors.push(format!(
                     "failed to restore integration '{}': {error:#}",
                     original.display()
@@ -958,7 +1054,9 @@ impl<'a> PackageActivator<'a> {
             }
         }
 
-        if let Err(error) = Self::remove_path_if_exists(&backup.backup_dir) {
+        if errors.is_empty()
+            && let Err(error) = Self::remove_path_if_exists(&backup.backup_dir)
+        {
             errors.push(format!(
                 "failed to remove transient snapshot '{}': {error:#}",
                 backup.backup_dir.display()
@@ -1102,6 +1200,216 @@ mod tests {
         utils::test_support,
     };
     use std::fs;
+
+    fn stage_binary(
+        paths: &crate::utils::static_paths::UpstreamPaths,
+        id: &str,
+        alias: &str,
+        filename: &str,
+        bytes: &[u8],
+    ) -> PreparedInstall {
+        let workspace = InstallWorkspace::new(paths, id).unwrap();
+        let asset = workspace.root().join(filename);
+        fs::write(&asset, bytes).unwrap();
+        let package = Package::with_defaults(
+            id.to_owned(),
+            id.to_owned(),
+            Filetype::Binary,
+            None,
+            None,
+            Channel::Stable,
+            Provider::Github,
+            None,
+        );
+        let mut package = super::super::filetypes::handle_file(
+            &workspace,
+            &asset,
+            package,
+            &mut None::<fn(&str)>,
+        )
+        .unwrap();
+        package.executables[0].name = alias.to_owned();
+        PreparedInstall::new(package, workspace)
+    }
+
+    #[tokio::test]
+    async fn activation_rejects_payload_and_alias_collisions() {
+        use crate::services::integration::SymlinkManager;
+        use crate::services::packaging::PackageProgressEvent;
+
+        let root = test_support::temp_root("upstream-package-activation", "collision");
+        let paths = test_support::upstream_paths(&root);
+        fs::create_dir_all(&paths.state.symlinks_dir).unwrap();
+        let mut db = PackageDatabase::open(&paths.metadata.packages_database_file).unwrap();
+        let activator = PackageActivator::new(&paths);
+        let mut messages = None::<fn(&str)>;
+        let mut progress = None::<fn(PackageProgressEvent)>;
+
+        let first = activator
+            .install_new(
+                &mut db,
+                stage_binary(&paths, "owner/tool", "tool", "release-tool.bin", b"first"),
+                Some(false),
+                &mut messages,
+                &mut progress,
+            )
+            .await
+            .unwrap();
+        let rejected = activator
+            .install_new(
+                &mut db,
+                stage_binary(&paths, "other/tool", "tool", "distinct.bin", b"second"),
+                Some(false),
+                &mut messages,
+                &mut progress,
+            )
+            .await
+            .unwrap_err();
+        assert!(format!("{rejected:#}").contains("already owned by package 'owner/tool'"));
+        assert!(db.get_package("other/tool").unwrap().is_none());
+
+        let rejected = activator
+            .install_new(
+                &mut db,
+                stage_binary(
+                    &paths,
+                    "other/tool",
+                    "other-tool",
+                    "release-tool.bin",
+                    b"second",
+                ),
+                Some(false),
+                &mut messages,
+                &mut progress,
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            rejected
+                .to_string()
+                .contains("overlaps the installation of package")
+        );
+        assert!(db.get_package("other/tool").unwrap().is_none());
+
+        let second = activator
+            .install_new(
+                &mut db,
+                stage_binary(
+                    &paths,
+                    "other/tool",
+                    "other-tool",
+                    "distinct.bin",
+                    b"second",
+                ),
+                Some(false),
+                &mut messages,
+                &mut progress,
+            )
+            .await
+            .unwrap();
+        let rejected = activator
+            .replace(
+                &second,
+                stage_binary(&paths, "other/tool", "tool", "distinct.bin", b"replacement"),
+                false,
+                &mut messages,
+                &mut progress,
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            rejected
+                .to_string()
+                .contains("already owned by package 'owner/tool'")
+        );
+        let rejected = activator
+            .replace(
+                &second,
+                stage_binary(
+                    &paths,
+                    "other/tool",
+                    "other-tool",
+                    "release-tool.bin",
+                    b"replacement",
+                ),
+                false,
+                &mut messages,
+                &mut progress,
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            rejected
+                .to_string()
+                .contains("overlaps the installation of package")
+        );
+
+        let first_path = first.install_path.as_ref().unwrap();
+        let second_path = second.install_path.as_ref().unwrap();
+        assert_eq!(
+            first_path,
+            &paths.install.binaries_dir.join("release-tool.bin")
+        );
+        assert_eq!(
+            second_path,
+            &paths.install.binaries_dir.join("distinct.bin")
+        );
+        let links = SymlinkManager::new(&paths.state.symlinks_dir);
+        for (name, path, contents) in [
+            ("tool", first_path, b"first".as_slice()),
+            ("other-tool", second_path, b"second".as_slice()),
+        ] {
+            assert_eq!(fs::read(path).unwrap(), contents);
+            assert_eq!(fs::read(&links.link_paths(name)[0]).unwrap(), contents);
+        }
+        assert!(!paths.install.tmp_dir.join("other_tool.old").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn activation_rollback_preserves_a_completion_it_could_not_install() {
+        use crate::services::integration::{CompletionManager, SymlinkManager};
+        use crate::services::packaging::PackageProgressEvent;
+
+        let root = test_support::temp_root("upstream-package-activation", "completion-conflict");
+        let paths = test_support::upstream_paths(&root);
+        fs::create_dir_all(&paths.state.symlinks_dir).unwrap();
+        let mut db = PackageDatabase::open(&paths.metadata.packages_database_file).unwrap();
+        let prepared = stage_binary(&paths, "owner/tool", "tool", "tool.bin", b"payload");
+        let [fresh, existing, ..] = CompletionManager::new(&paths).package_completion_paths("tool");
+        let [first, second, ..] = CompletionManager::with_paths(prepared.workspace.completions())
+            .package_completion_paths("tool");
+        fs::create_dir_all(existing.parent().unwrap()).unwrap();
+        fs::write(&existing, b"user completion").unwrap();
+        fs::write(first, b"staged completion").unwrap();
+        fs::write(second, b"conflicting staged completion").unwrap();
+        let final_path = prepared
+            .final_package(&paths)
+            .unwrap()
+            .install_path
+            .unwrap();
+
+        let error = PackageActivator::new(&paths)
+            .install_new(
+                &mut db,
+                prepared,
+                Some(false),
+                &mut None::<fn(&str)>,
+                &mut None::<fn(PackageProgressEvent)>,
+            )
+            .await
+            .unwrap_err();
+        assert!(format!("{error:#}").contains("already exists"));
+        assert_eq!(fs::read(existing).unwrap(), b"user completion");
+        assert!(!fresh.exists());
+        assert!(!final_path.exists());
+        let links = SymlinkManager::new(&paths.state.symlinks_dir);
+        assert!(
+            !crate::utils::filesystem::path_exists_no_follow(&links.link_paths("tool")[0]).unwrap()
+        );
+        assert!(db.get_package("owner/tool").unwrap().is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn incomplete_recovery_keeps_the_activation_cause_and_recovery_details() {
@@ -1293,7 +1601,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn failed_new_activation_removes_package_files_already_moved_live() {
+    async fn new_activation_rejects_an_existing_runtime_path_before_moving_payload() {
         let root = test_support::temp_root("upstream-package-replacement-test", "failed-new");
         let paths = test_support::upstream_paths(&root);
         fs::create_dir_all(&paths.install.binaries_dir).expect("create binaries");
@@ -1473,6 +1781,8 @@ mod tests {
             path: install_path.clone(),
             name: "tool".to_string(),
         }];
+        let links = crate::services::integration::SymlinkManager::new(&paths.state.symlinks_dir);
+        let runtime_link = links.create_link(&install_path, "tool").unwrap();
 
         #[cfg(target_os = "linux")]
         {
@@ -1513,6 +1823,7 @@ mod tests {
             fs::read(&install_path).expect("read restored binary"),
             b"old binary"
         );
+        assert_eq!(fs::read(runtime_link).unwrap(), b"old binary");
 
         assert!(
             fs::read_dir(&paths.install.tmp_dir)
@@ -1539,6 +1850,7 @@ mod tests {
     async fn failed_metadata_persistence_removes_activated_units() {
         let root = test_support::temp_root("upstream-unit-activation", "failed-persist");
         let paths = test_support::upstream_paths(&root);
+        fs::create_dir_all(&paths.state.symlinks_dir).unwrap();
         let workspace = InstallWorkspace::new(&paths, "tool").unwrap();
         let staged = workspace.binaries_dir.join("tool");
         fs::write(&staged, b"binary").unwrap();
@@ -1586,7 +1898,7 @@ mod tests {
             )
             .await;
 
-        assert!(result.is_err());
+        assert!(format!("{:#}", result.unwrap_err()).contains("injected persistence failure"));
         assert!(
             !paths
                 .integration
