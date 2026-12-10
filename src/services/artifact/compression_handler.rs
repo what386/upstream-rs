@@ -45,7 +45,6 @@ pub fn decompress_with_progress(
         .unwrap_or(without_ext);
 
     let extract_dir = output.join(archive_name);
-    std::fs::create_dir_all(&extract_dir)?;
 
     let ext = input
         .extension()
@@ -59,6 +58,19 @@ pub fn decompress_with_progress(
         .to_string_lossy();
 
     let name = file_name.to_lowercase();
+
+    let is_tar = ext == "tar"
+        || [
+            ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tbz", ".tar.xz", ".txz", ".tar.zst", ".tzst",
+        ]
+        .iter()
+        .any(|suffix| name.ends_with(suffix));
+    if is_tar {
+        // A fresh directory prevents existing files or links from redirecting writes.
+        std::fs::create_dir(&extract_dir)?;
+    } else {
+        std::fs::create_dir_all(&extract_dir)?;
+    }
 
     let result = if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
         decompress_tar_with(input, &extract_dir, progress, |r| Ok(GzDecoder::new(r)))
@@ -85,6 +97,9 @@ pub fn decompress_with_progress(
         }
     };
 
+    if is_tar && result.is_err() {
+        let _ = std::fs::remove_dir_all(&extract_dir);
+    }
     let root = finish_extraction(&extract_dir, result)?;
     tracing::debug!(root = %root.display(), elapsed_ms = started.elapsed().as_millis() as u64, "Archive extracted");
     Ok(root)
@@ -123,89 +138,69 @@ fn safe_join_extract_path(extract_dir: &Path, entry_path: &Path) -> Result<PathB
     Ok(out)
 }
 
-#[cfg(not(windows))]
-fn resolve_relative_path_within_root(
-    extract_dir: &Path,
-    base_path: &Path,
-    relative_path: &Path,
-    absolute_err_label: &str,
-    escape_err_label: &str,
-) -> Result<PathBuf> {
-    if relative_path.is_absolute() {
-        return Err(anyhow!(
-            "Archive {} has absolute path '{}'",
-            absolute_err_label,
-            relative_path.display()
-        ));
-    }
-
-    let base_relative = base_path.strip_prefix(extract_dir).map_err(|_| {
-        anyhow!(
-            "Archive {} escapes extraction root: '{}'",
-            escape_err_label,
-            relative_path.display()
-        )
-    })?;
-
-    let mut normalized_parts: Vec<PathBuf> = Vec::new();
-    for component in base_relative.components() {
-        match component {
-            Component::CurDir => {}
-            Component::Normal(part) => normalized_parts.push(PathBuf::from(part)),
-            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+fn reject_symlink_components(root: &Path, path: &Path) -> Result<()> {
+    let relative = path.strip_prefix(root)?;
+    let mut current = root.to_path_buf();
+    for component in relative.components() {
+        current.push(component);
+        match std::fs::symlink_metadata(&current) {
+            Ok(metadata) if metadata.is_symlink() => {
                 return Err(anyhow!(
-                    "Archive {} escapes extraction root: '{}'",
-                    escape_err_label,
-                    relative_path.display()
+                    "Archive path traverses a symbolic link: '{}'",
+                    path.display()
                 ));
             }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+            Err(error) => return Err(error.into()),
         }
     }
-
-    for component in relative_path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::Normal(part) => normalized_parts.push(PathBuf::from(part)),
-            Component::ParentDir => {
-                if normalized_parts.pop().is_none() {
-                    return Err(anyhow!(
-                        "Archive {} escapes extraction root: '{}'",
-                        escape_err_label,
-                        relative_path.display()
-                    ));
-                }
-            }
-            Component::RootDir | Component::Prefix(_) => {
-                return Err(anyhow!(
-                    "Archive {} has absolute path '{}'",
-                    absolute_err_label,
-                    relative_path.display()
-                ));
-            }
-        }
-    }
-
-    Ok(normalized_parts
-        .into_iter()
-        .fold(extract_dir.to_path_buf(), |mut acc, part| {
-            acc.push(part);
-            acc
-        }))
+    Ok(())
 }
 
 #[cfg(not(windows))]
-fn safe_join_link_target(
-    extract_dir: &Path,
-    base_path: &Path,
-    link_target: &Path,
-) -> Result<PathBuf> {
-    resolve_relative_path_within_root(
-        extract_dir,
-        base_path,
-        link_target,
-        "symlink target",
-        "symlink target",
-    )
+fn validate_tar_symlinks(root: &Path) -> Result<()> {
+    for entry in walkdir::WalkDir::new(root).follow_links(false) {
+        let entry = entry?;
+        if !entry.file_type().is_symlink() {
+            continue;
+        }
+
+        let path = entry.path();
+        let target = std::fs::read_link(path)?;
+        let mut current = path
+            .parent()
+            .ok_or_else(|| anyhow!("Archive link has no parent"))?
+            .to_path_buf();
+        let mut components = target.components().peekable();
+        while let Some(component) = components.next() {
+            match component {
+                Component::CurDir => {}
+                Component::Normal(part) => {
+                    current.push(part);
+                    if components.peek().is_some() {
+                        reject_symlink_components(root, &current)?;
+                    }
+                }
+                Component::ParentDir if current != root => {
+                    current.pop();
+                }
+                Component::ParentDir => {
+                    return Err(anyhow!(
+                        "Archive symlink target escapes extraction root: '{}'",
+                        target.display()
+                    ));
+                }
+                Component::RootDir | Component::Prefix(_) => {
+                    return Err(anyhow!(
+                        "Archive symlink target has absolute path '{}'",
+                        target.display()
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn unpack_tar_entries<R: Read>(archive: &mut Archive<R>, extract_dir: &Path) -> Result<PathBuf> {
@@ -216,6 +211,7 @@ fn unpack_tar_entries<R: Read>(archive: &mut Archive<R>, extract_dir: &Path) -> 
         let entry_path = entry.path()?;
         let path = safe_join_extract_path(extract_dir, &entry_path)?;
         let entry_type = entry.header().entry_type();
+        reject_symlink_components(extract_dir, &path)?;
 
         if entry_type.is_hard_link() {
             let raw_target = entry.link_name()?.ok_or_else(|| {
@@ -223,6 +219,7 @@ fn unpack_tar_entries<R: Read>(archive: &mut Archive<R>, extract_dir: &Path) -> 
             })?;
 
             let target_path = safe_join_extract_path(extract_dir, &raw_target)?;
+            reject_symlink_components(extract_dir, &target_path)?;
             let metadata = std::fs::metadata(&target_path).map_err(|err| {
                 anyhow!(
                     "Archive hardlink '{}' target is not available '{}': {}",
@@ -264,15 +261,7 @@ fn unpack_tar_entries<R: Read>(archive: &mut Archive<R>, extract_dir: &Path) -> 
                     anyhow!("Archive symlink '{}' has no target", entry_path.display())
                 })?;
 
-                let parent = path.parent().ok_or_else(|| {
-                    anyhow!(
-                        "Archive symlink entry has no parent directory '{}'",
-                        entry_path.display()
-                    )
-                })?;
-
-                let _target_path = safe_join_link_target(extract_dir, parent, &raw_target)?;
-                if let Some(parent) = path.parent() {
+                if let Some(parent) = path.parent().filter(|_| path != extract_dir) {
                     std::fs::create_dir_all(parent)?;
                 }
 
@@ -290,7 +279,12 @@ fn unpack_tar_entries<R: Read>(archive: &mut Archive<R>, extract_dir: &Path) -> 
         paths.push(path);
     }
 
-    common_root(&paths, extract_dir)
+    #[cfg(not(windows))]
+    validate_tar_symlinks(extract_dir)?;
+    let root = common_root(&paths, extract_dir)?;
+    #[cfg(not(windows))]
+    validate_tar_symlinks(&root)?;
+    Ok(root)
 }
 
 // ---------------- ZIP ----------------
@@ -500,7 +494,7 @@ fn common_root(paths: &[PathBuf], extract_dir: &Path) -> Result<PathBuf> {
             return Ok(extract_dir.to_path_buf());
         };
 
-        if single_dir.is_dir() {
+        if std::fs::symlink_metadata(&single_dir)?.is_dir() {
             // Move contents of single_dir up to extract_dir
             for entry in std::fs::read_dir(&single_dir)? {
                 cancellation::check()?;
@@ -888,6 +882,38 @@ mod tests {
             b"nested-target-content"
         );
 
+        cleanup(&root).expect("cleanup");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn decompress_does_not_write_through_a_tar_directory_symlink() {
+        let root = temp_root("tar-link-write");
+        fs::create_dir_all(&root).expect("create root");
+        let archive_path = root.join("package.tar");
+        let output = root.join("out");
+        let mut archive = Builder::new(fs::File::create(&archive_path).expect("create archive"));
+
+        let mut link = Header::new_gnu();
+        link.set_entry_type(tar::EntryType::Symlink);
+        link.set_size(0);
+        archive
+            .append_link(&mut link, "nested/alias", "../data")
+            .expect("append directory symlink");
+
+        for path in ["data/original.txt", "nested/alias/extra.txt"] {
+            let mut file = Header::new_gnu();
+            file.set_mode(0o644);
+            file.set_size(4);
+            archive
+                .append_data(&mut file, path, &b"test"[..])
+                .expect("append file");
+        }
+        archive.finish().expect("finish archive");
+
+        let error = decompress(&archive_path, &output).expect_err("reject write through link");
+        assert!(error.to_string().contains("traverses a symbolic link"));
+        assert!(!output.join("package").exists());
         cleanup(&root).expect("cleanup");
     }
 }
