@@ -17,6 +17,7 @@ pub fn rename_alias(
     old_name: &str,
     new_name: &str,
 ) -> Result<RenameOutcome> {
+    SymlinkManager::validate_name(new_name)?;
     if !package_database.executable_alias_exists(old_name)? {
         bail!("Executable alias '{}' not found", old_name);
     }
@@ -170,5 +171,25 @@ mod tests {
         assert!(paths.integration.bash_completions_dir.join("old").exists());
 
         fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn rename_rejects_paths_and_keeps_the_existing_alias() {
+        let root = test_support::temp_root("upstream-rename-op-test", "invalid-path");
+        let paths = test_support::upstream_paths(&root);
+        seed_package(&paths, "old");
+        let mut database = PackageDatabase::open(&paths.metadata.packages_database_file).unwrap();
+        let absolute = root.join("escaped");
+
+        for name in ["../escaped", "dir/escaped", absolute.to_str().unwrap()] {
+            let error = rename_alias(&mut database, &paths, "old", name).unwrap_err();
+            assert!(error.to_string().contains("Invalid runtime link name"));
+            assert!(!database.executable_alias_exists(name).unwrap());
+        }
+
+        assert!(database.executable_alias_exists("old").unwrap());
+        assert!(paths.state.symlinks_dir.join("old").exists());
+        assert!(!absolute.exists());
+        fs::remove_dir_all(root).unwrap();
     }
 }

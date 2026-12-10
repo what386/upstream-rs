@@ -46,6 +46,23 @@ impl<'a> SymlinkManager<'a> {
         Self { symlinks_dir }
     }
 
+    pub(crate) fn validate_name(name: &str) -> Result<()> {
+        anyhow::ensure!(
+            !name.trim().is_empty()
+                && !name.contains('\0')
+                && Path::new(name).file_name() == Some(std::ffi::OsStr::new(name)),
+            "Invalid runtime link name '{name}'"
+        );
+        #[cfg(windows)]
+        anyhow::ensure!(
+            !name.ends_with(['.', ' '])
+                && !name.contains([':', '<', '>', '"', '|', '?', '*'])
+                && !name.chars().any(char::is_control),
+            "Invalid Windows runtime link name '{name}'"
+        );
+        Ok(())
+    }
+
     pub(crate) fn link_paths(&self, name: &str) -> Vec<PathBuf> {
         let base = self.symlinks_dir.join(name);
         let link = Self::platform_link_path(&base);
@@ -57,6 +74,7 @@ impl<'a> SymlinkManager<'a> {
     }
 
     pub(crate) fn create_link(&self, exec_path: &Path, name: &str) -> Result<PathBuf> {
+        Self::validate_name(name)?;
         anyhow::ensure!(
             exec_path.is_file(),
             "Target file not found: {}",
@@ -70,6 +88,7 @@ impl<'a> SymlinkManager<'a> {
                 path.display()
             );
         }
+        fs::create_dir_all(self.symlinks_dir).context("Failed to create runtime link directory")?;
         Self::create_symlink(exec_path, &paths[0])?;
         Ok(paths.into_iter().next().expect("primary runtime link path"))
     }
@@ -121,6 +140,7 @@ impl<'a> SymlinkManager<'a> {
 
     /// Removes a symbolic link by its package name
     pub fn remove_link(&self, name: &str) -> Result<()> {
+        Self::validate_name(name)?;
         let base_link = self.symlinks_dir.join(name);
         let symlink = Self::platform_link_path(&base_link);
 
@@ -133,6 +153,8 @@ impl<'a> SymlinkManager<'a> {
     }
 
     pub fn rename_link(&self, old_name: &str, new_name: &str) -> Result<bool> {
+        Self::validate_name(old_name)?;
+        Self::validate_name(new_name)?;
         let old_base = self.symlinks_dir.join(old_name);
         let new_base = self.symlinks_dir.join(new_name);
         let old_link = Self::platform_link_path(&old_base);

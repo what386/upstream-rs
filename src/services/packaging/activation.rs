@@ -219,14 +219,6 @@ impl PreparedInstall {
     }
 }
 
-fn check_alias_name(name: &str) -> Result<()> {
-    anyhow::ensure!(
-        Path::new(name).file_name() == Some(std::ffi::OsStr::new(name)),
-        "Invalid runtime link name '{name}'"
-    );
-    Ok(())
-}
-
 fn collision_path(path: &Path) -> PathBuf {
     #[cfg(any(windows, target_os = "macos"))]
     {
@@ -462,7 +454,7 @@ impl<'a> PackageActivator<'a> {
         let mut link_names = HashSet::new();
         for executable in &package.executables {
             let alias = &executable.name;
-            check_alias_name(alias)?;
+            SymlinkManager::validate_name(alias)?;
             for path in manager.link_paths(alias) {
                 let key = collision_path(&path);
                 if let Some(owner) = reserved_paths.get(&key) {
@@ -490,7 +482,7 @@ impl<'a> PackageActivator<'a> {
         let manager = SymlinkManager::new(&self.paths.state.symlinks_dir);
         let mut links = Vec::new();
         for executable in &package.executables {
-            check_alias_name(&executable.name)?;
+            SymlinkManager::validate_name(&executable.name)?;
             for path in manager.link_paths(&executable.name) {
                 if path_exists_no_follow(&path)? {
                     anyhow::ensure!(
@@ -1527,7 +1519,7 @@ mod tests {
         let paths = test_support::upstream_paths(&root);
         fs::create_dir_all(&paths.install.binaries_dir).expect("create binaries");
         fs::create_dir_all(&paths.install.tmp_dir).expect("create temp");
-        fs::create_dir_all(&paths.state.symlinks_dir).expect("create symlinks");
+        assert!(!paths.state.symlinks_dir.exists());
         fs::create_dir_all(&paths.dirs.config_dir).expect("create config");
 
         let workspace = InstallWorkspace::new(&paths, "tool").expect("create workspace");
