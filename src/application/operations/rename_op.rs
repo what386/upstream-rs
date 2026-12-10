@@ -87,7 +87,7 @@ mod tests {
 
         database.upsert_package(&package).expect("store package");
         SymlinkManager::new(&paths.state.symlinks_dir)
-            .add_link(&install_path, name)
+            .create_link(&install_path, name)
             .expect("add runtime link");
         package
     }

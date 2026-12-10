@@ -271,40 +271,6 @@ impl<'a> PackageRemover<'a> {
 
         Ok(())
     }
-
-    /// Restore PATH and symlink state for a previously installed package.
-    pub fn restore_runtime_integrations<H>(
-        &self,
-        package: &Package,
-        message_callback: &mut Option<H>,
-    ) -> Result<()>
-    where
-        H: FnMut(&str),
-    {
-        let _ = package
-            .install_path
-            .as_ref()
-            .ok_or_else(|| anyhow!("Package '{}' has no install path recorded", package.id))?;
-
-        for executable in &package.executables {
-            if executable.path.exists() {
-                message!(
-                    message_callback,
-                    "Restoring symlink for '{}'",
-                    executable.name
-                );
-
-                SymlinkManager::new(&self.paths.state.symlinks_dir)
-                    .add_link(&executable.path, &executable.name)
-                    .context(format!(
-                        "Failed to restore symlink for '{}'",
-                        executable.name
-                    ))?;
-            }
-        }
-
-        Ok(())
-    }
 }
 
 #[cfg(test)]

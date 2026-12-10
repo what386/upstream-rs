@@ -775,7 +775,7 @@ mod tests {
             .move_integrations(&paths)
             .expect("move integrations");
         crate::services::integration::SymlinkManager::new(&paths.state.symlinks_dir)
-            .add_link(&install_path, "tool")
+            .create_link(&install_path, "tool")
             .expect("create runtime link");
         for path in [
             &install_path,
@@ -845,7 +845,7 @@ mod tests {
         let mut package = test_package("tool", install_path.clone());
         package.version = crate::models::common::Version::new(3, 11, 15, false);
         SymlinkManager::new(&paths.state.symlinks_dir)
-            .add_link(&install_path, "tool")
+            .create_link(&install_path, "tool")
             .expect("create initial runtime link");
 
         let release = Release {

@@ -292,7 +292,7 @@ mod tests {
         db.upsert_package(&package).unwrap();
         fs::create_dir_all(&paths.state.symlinks_dir).unwrap();
         SymlinkManager::new(&paths.state.symlinks_dir)
-            .add_link(&binary, "tool")
+            .create_link(&binary, "tool")
             .unwrap();
         let entry = DesktopManager::managed_entry_path(&paths, &package.id).unwrap();
         let base = format!(

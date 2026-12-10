@@ -320,7 +320,7 @@ pub(in crate::routines::doctor) fn check_installed_packages(
                             executable.name
                         ));
                         if fix {
-                            if let Err(err) = symlink_manager.add_link(path, &executable.name) {
+                            if let Err(err) = symlink_manager.create_link(path, &executable.name) {
                                 report.line(
                                     Level::Warn,
                                     format!(
@@ -351,7 +351,8 @@ pub(in crate::routines::doctor) fn check_installed_packages(
                             executable.name
                         ));
                         if fix {
-                            if let Err(err) = symlink_manager.add_link(path, &executable.name) {
+                            if let Err(err) = symlink_manager.overwrite_link(path, &executable.name)
+                            {
                                 report.line(
                                     Level::Warn,
                                     format!(
@@ -392,7 +393,19 @@ pub(in crate::routines::doctor) fn check_installed_packages(
                         executable.name
                     ));
                     if fix {
-                        if let Err(err) = symlink_manager.add_link(path, &executable.name) {
+                        let legacy = paths.state.symlinks_dir.join(&executable.name);
+                        let result = if legacy != link_path {
+                            SymlinkManager::points_to(&legacy, path).and_then(|owned| {
+                                if owned {
+                                    symlink_manager.overwrite_link(path, &executable.name)
+                                } else {
+                                    symlink_manager.create_link(path, &executable.name)
+                                }
+                            })
+                        } else {
+                            symlink_manager.create_link(path, &executable.name)
+                        };
+                        if let Err(err) = result {
                             report.line(
                                 Level::Warn,
                                 format!(

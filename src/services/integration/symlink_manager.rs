@@ -108,24 +108,15 @@ impl<'a> SymlinkManager<'a> {
         }
     }
 
-    /// Creates a symbolic link in the symlinks directory pointing to the target file
-    pub fn add_link(&self, exec_path: &Path, name: &str) -> Result<()> {
-        if !exec_path.exists() {
-            anyhow::bail!("Target file not found: {}", exec_path.display());
-        }
-
-        let base_link = self.symlinks_dir.join(name);
-        let symlink = Self::platform_link_path(&base_link);
-
-        // Remove existing link if present.
-        Self::remove_link_path(&symlink, "Failed to remove existing symlink")?;
-        // Cleanup stale pre-fix path variant on Windows.
-        if base_link != symlink {
-            Self::remove_link_path(&base_link, "Failed to remove stale symlink")?;
-        }
-
-        Self::create_symlink(exec_path, &symlink)?;
-        Ok(())
+    /// Replace an existing command link, including its legacy Windows path.
+    pub fn overwrite_link(&self, exec_path: &Path, name: &str) -> Result<PathBuf> {
+        anyhow::ensure!(
+            exec_path.is_file(),
+            "Target file not found: {}",
+            exec_path.display()
+        );
+        self.remove_link(name)?;
+        self.create_link(exec_path, name)
     }
 
     /// Removes a symbolic link by its package name
@@ -213,7 +204,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn add_link_replaces_dangling_symlink() {
+    fn overwrite_link_replaces_dangling_symlink() {
         let root = temp_root("replace-dangling");
         let symlinks_dir = root.join("symlinks");
         let missing_target = root.join("missing-target");
@@ -235,8 +226,10 @@ mod tests {
         );
 
         let manager = SymlinkManager::new(&symlinks_dir);
+        assert!(manager.create_link(&new_target, link_name).is_err());
+        assert_eq!(fs::read_link(&link_path).unwrap(), missing_target);
         manager
-            .add_link(&new_target, link_name)
+            .overwrite_link(&new_target, link_name)
             .expect("replace dangling symlink");
 
         let target = fs::read_link(&link_path).expect("read link target");
@@ -283,7 +276,7 @@ mod tests {
         fs::create_dir_all(&symlinks_dir).expect("create symlink dir");
         fs::write(&target, b"target").expect("write target");
         let manager = SymlinkManager::new(&symlinks_dir);
-        manager.add_link(&target, "old").expect("add old link");
+        manager.create_link(&target, "old").expect("add old link");
 
         assert!(manager.rename_link("old", "new").expect("rename link"));
         assert!(fs::symlink_metadata(symlinks_dir.join("old")).is_err());
@@ -292,7 +285,9 @@ mod tests {
             target
         );
 
-        manager.add_link(&target, "old").expect("recreate old link");
+        manager
+            .create_link(&target, "old")
+            .expect("recreate old link");
         let error = manager
             .rename_link("old", "new")
             .expect_err("existing link should be preserved");
