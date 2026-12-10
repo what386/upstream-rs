@@ -1,11 +1,17 @@
 use anyhow::{Context, Result};
-use reqwest::{Client, StatusCode, header};
+use reqwest::{StatusCode, header};
 use serde::Deserialize;
 use std::path::Path;
 
 use crate::{
-    models::{provider::RepositorySearchFilters, upstream::config::DownloadConfig},
-    providers::shared::{download_handler, http_status},
+    models::{
+        provider::{Asset, RepositorySearchFilters},
+        upstream::config::DownloadConfig,
+    },
+    providers::shared::{
+        forge_client::{ForgeClient, default_origin_token},
+        http_status,
+    },
 };
 
 use super::github_dtos::{
@@ -14,14 +20,25 @@ use super::github_dtos::{
 
 #[derive(Debug, Clone)]
 pub struct GithubClient {
-    client: Client,
-    download_client: Client,
+    client: ForgeClient,
     base_url: String,
     download_config: DownloadConfig,
 }
 
 impl GithubClient {
     pub fn new(token: Option<&str>, download_config: DownloadConfig) -> Result<Self> {
+        Self::with_base_url(token, None, download_config)
+    }
+
+    pub fn with_base_url(
+        token: Option<&str>,
+        base_url: Option<&str>,
+        download_config: DownloadConfig,
+    ) -> Result<Self> {
+        let base = base_url
+            .unwrap_or("https://api.github.com")
+            .trim_end_matches('/')
+            .to_owned();
         let mut headers = header::HeaderMap::new();
         // Request binary asset content; metadata requests override Accept.
         headers.insert(
@@ -36,49 +53,29 @@ impl GithubClient {
                 .context("Failed to create user agent header")?,
         );
 
-        // This client is used only after a cross-origin redirect. It must not
-        // carry the PAT when requesting ranges from the asset storage host.
-        let download_client = Client::builder()
-            .default_headers(headers.clone())
-            .build()
-            .context("Failed to build GitHub asset download client")?;
-
-        if let Some(token) = token {
-            let auth_value = format!("Bearer {}", token);
-            headers.insert(
+        let token = default_origin_token(token, &base, "https://api.github.com")?;
+        let credential = if let Some(token) = token {
+            Some((
                 header::AUTHORIZATION,
-                header::HeaderValue::from_str(&auth_value)
-                    .context("Failed to create authorization header")?,
-            );
-        }
-
-        let client = Client::builder()
-            .default_headers(headers)
-            .build()
-            .context("Failed to build HTTP client")?;
+                header::HeaderValue::from_str(&format!("Bearer {token}"))
+                    .map_err(|_| anyhow::anyhow!("Invalid github API token header"))?,
+            ))
+        } else {
+            None
+        };
+        let client = ForgeClient::new(&base, headers, credential)?;
 
         Ok(Self {
             client,
-            download_client,
-            base_url: "https://api.github.com".to_owned(),
+            base_url: base,
             download_config,
         })
-    }
-
-    pub fn with_base_url(mut self, base_url: &str) -> Result<Self> {
-        let url = reqwest::Url::parse(base_url).context("Invalid GitHub API base URL")?;
-        anyhow::ensure!(
-            matches!(url.scheme(), "http" | "https"),
-            "GitHub API requires HTTP(S)"
-        );
-
-        self.base_url = url.as_str().trim_end_matches('/').to_owned();
-        Ok(self)
     }
 
     async fn get_json<T: for<'de> Deserialize<'de>>(&self, url: &str) -> Result<T> {
         let response = self
             .client
+            .api()
             .get(url)
             .header(header::ACCEPT, "application/vnd.github+json")
             .send()
@@ -98,6 +95,7 @@ impl GithubClient {
     async fn get_text_with_accept(&self, url: &str, accept: &'static str) -> Result<String> {
         let response = self
             .client
+            .api()
             .get(url)
             .header(header::ACCEPT, accept)
             .send()
@@ -114,58 +112,22 @@ impl GithubClient {
 
     pub async fn download_file<F>(
         &self,
-        url: &str,
+        asset: &Asset,
         destination: &Path,
         progress: &mut Option<F>,
     ) -> Result<()>
     where
         F: FnMut(u64, u64),
     {
-        // Resolve the API asset URL before starting the normal download flow.
-        // GET also supports endpoints that stream content instead of redirecting.
-        let response = tokio::select! {
-            response = self.client.get(url).send() => response,
-            _ = crate::application::cancellation::cancelled() => {
-                return Err(crate::application::cancellation::Cancelled.into());
-            }
-        }
-        .map_err(reqwest::Error::without_url)
-        .with_context(|| {
-            format!(
-                "Failed to resolve GitHub download from {}",
-                crate::logging::source_url(url)
-            )
-        })?;
-
-        http_status::error_for_status(
-            &response,
-            "GitHub asset API",
-            &crate::logging::source_url(url),
-        )?;
-
-        let download_url = response.url().clone();
-        drop(response);
-        // Signed storage URLs carry their own authorization. Only retain the
-        // PAT when downloading from the original origin (including direct streams).
-        let client = if reqwest::Url::parse(url)?.origin() == download_url.origin() {
-            &self.client
-        } else {
-            &self.download_client
-        };
-
-        download_handler::download_file(
-            client,
-            download_url.as_str(),
-            destination,
-            progress,
-            self.download_config,
-        )
-        .await
+        self.client
+            .download(asset, destination, progress, self.download_config)
+            .await
     }
 
     pub async fn check_token(&self) -> Result<reqwest::Response> {
         let url = format!("{}/user", self.base_url);
         self.client
+            .api()
             .get(&url)
             .header(header::ACCEPT, "application/vnd.github+json")
             .send()
@@ -313,6 +275,7 @@ impl GithubClient {
 
         let response = self
             .client
+            .api()
             .get(&url)
             .header(header::ACCEPT, "application/vnd.github+json")
             .send()

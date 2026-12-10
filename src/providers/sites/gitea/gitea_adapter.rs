@@ -29,7 +29,7 @@ impl GiteaAdapter {
         F: FnMut(u64, u64),
     {
         self.client
-            .download_file(&asset.download_url, destination_path, dl_callback)
+            .download_file(asset, destination_path, dl_callback)
             .await
     }
 
@@ -113,6 +113,7 @@ impl GiteaAdapter {
             dto.size as u64,
             created_at,
         )
+        .with_authenticated_download()
     }
 
     fn convert_release(&self, dto: GiteaReleaseDto) -> Release {
@@ -151,7 +152,8 @@ impl ReleaseProvider for GiteaAdapter {
             format!("{}-{reference}.tar.gz", slug.replace('/', "-")),
             0,
             Timestamp::MIN,
-        ))
+        )
+        .with_authenticated_download())
     }
 
     async fn get_latest_release(&self, slug: &str) -> Result<Release> {

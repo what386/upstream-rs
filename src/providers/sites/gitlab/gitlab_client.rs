@@ -1,11 +1,14 @@
 use anyhow::{Context, Result};
-use reqwest::{Client, header};
+use reqwest::header;
 use serde::Deserialize;
 use std::path::Path;
 
 use crate::{
-    models::upstream::config::DownloadConfig,
-    providers::shared::{download_handler, http_status},
+    models::{provider::Asset, upstream::config::DownloadConfig},
+    providers::shared::{
+        forge_client::{ForgeClient, default_origin_token},
+        http_status,
+    },
 };
 
 use super::gitlab_dtos::GitlabReleaseDto;
@@ -27,7 +30,7 @@ struct GitlabProjectDto {
 
 #[derive(Debug, Clone)]
 pub struct GitlabClient {
-    client: Client,
+    client: ForgeClient,
     base_url: String,
     download_config: DownloadConfig,
 }
@@ -60,18 +63,17 @@ impl GitlabClient {
                 .context("Failed to create user agent header")?,
         );
 
-        if let Some(token) = token {
-            headers.insert(
-                "PRIVATE-TOKEN",
+        let token = default_origin_token(token, &base, "https://gitlab.com")?;
+        let credential = if let Some(token) = token {
+            Some((
+                header::HeaderName::from_static("private-token"),
                 header::HeaderValue::from_str(token)
-                    .context("Failed to create private token header")?,
-            );
-        }
-
-        let client = Client::builder()
-            .default_headers(headers)
-            .build()
-            .context("Failed to build HTTP client")?;
+                    .map_err(|_| anyhow::anyhow!("Invalid gitlab API token header"))?,
+            ))
+        } else {
+            None
+        };
+        let client = ForgeClient::new(&base, headers, credential)?;
 
         Ok(Self {
             client,
@@ -83,6 +85,7 @@ impl GitlabClient {
     async fn get_json<T: for<'de> Deserialize<'de>>(&self, url: &str) -> Result<T> {
         let response = self
             .client
+            .api()
             .get(url)
             .send()
             .await
@@ -101,6 +104,7 @@ impl GitlabClient {
     async fn get_text(&self, url: &str) -> Result<String> {
         let response = self
             .client
+            .api()
             .get(url)
             .send()
             .await
@@ -116,26 +120,22 @@ impl GitlabClient {
 
     pub async fn download_file<F>(
         &self,
-        url: &str,
+        asset: &Asset,
         destination: &Path,
         progress: &mut Option<F>,
     ) -> Result<()>
     where
         F: FnMut(u64, u64),
     {
-        download_handler::download_file(
-            &self.client,
-            url,
-            destination,
-            progress,
-            self.download_config,
-        )
-        .await
+        self.client
+            .download(asset, destination, progress, self.download_config)
+            .await
     }
 
     pub async fn check_token(&self) -> Result<reqwest::Response> {
         let url = format!("{}/api/v4/user", self.base_url);
         self.client
+            .api()
             .get(&url)
             .send()
             .await

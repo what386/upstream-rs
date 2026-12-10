@@ -33,14 +33,7 @@ impl GithubAdapter {
         F: FnMut(u64, u64),
     {
         self.client
-            .download_file(
-                asset
-                    .api_download_url
-                    .as_deref()
-                    .unwrap_or(&asset.download_url),
-                destination_path,
-                dl_callback,
-            )
+            .download_file(asset, destination_path, dl_callback)
             .await
     }
 
@@ -233,7 +226,8 @@ impl ReleaseProvider for GithubAdapter {
             format!("{}-{reference}.tar.gz", slug.replace('/', "-")),
             0,
             Timestamp::MIN,
-        ))
+        )
+        .with_authenticated_download())
     }
 
     async fn get_latest_release(&self, slug: &str) -> Result<Release> {

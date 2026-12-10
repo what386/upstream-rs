@@ -29,7 +29,7 @@ impl GitlabAdapter {
         F: FnMut(u64, u64),
     {
         self.client
-            .download_file(&asset.download_url, destination_path, dl_callback)
+            .download_file(asset, destination_path, dl_callback)
             .await
     }
 
@@ -125,13 +125,16 @@ impl GitlabAdapter {
             let download_url = link.direct_asset_url.unwrap_or(link.url);
             let created_at = Self::parse_timestamp(&dto.created_at);
 
-            assets.push(Asset::new(
-                download_url,
-                asset_id,
-                link.name,
-                0, // GitLab doesn't provide size in link metadata
-                created_at,
-            ));
+            assets.push(
+                Asset::new(
+                    download_url,
+                    asset_id,
+                    link.name,
+                    0, // GitLab doesn't provide size in link metadata
+                    created_at,
+                )
+                .with_authenticated_download(),
+            );
         }
 
         // Convert source archives to Assets
@@ -140,7 +143,9 @@ impl GitlabAdapter {
             let name = format!("source.{}", source.format);
             let created_at = Self::parse_timestamp(&dto.created_at);
 
-            assets.push(Asset::new(source.url, asset_id, name, 0, created_at));
+            assets.push(
+                Asset::new(source.url, asset_id, name, 0, created_at).with_authenticated_download(),
+            );
         }
 
         let version =
@@ -183,7 +188,8 @@ impl ReleaseProvider for GitlabAdapter {
             format!("{}-{reference}.tar.gz", slug.replace('/', "-")),
             0,
             Timestamp::MIN,
-        ))
+        )
+        .with_authenticated_download())
     }
 
     async fn get_latest_release(&self, slug: &str) -> Result<Release> {

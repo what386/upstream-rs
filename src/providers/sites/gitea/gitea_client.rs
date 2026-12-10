@@ -1,11 +1,14 @@
 use anyhow::{Context, Result};
-use reqwest::{Client, header};
+use reqwest::header;
 use serde::Deserialize;
 use std::path::Path;
 
 use crate::{
-    models::upstream::config::DownloadConfig,
-    providers::shared::{download_handler, http_status},
+    models::{provider::Asset, upstream::config::DownloadConfig},
+    providers::shared::{
+        forge_client::{ForgeClient, default_origin_token},
+        http_status,
+    },
 };
 
 use super::gitea_dtos::GiteaReleaseDto;
@@ -31,7 +34,7 @@ struct GiteaRepositoryDto {
 
 #[derive(Debug, Clone)]
 pub struct GiteaClient {
-    client: Client,
+    client: ForgeClient,
     base_url: String,
     download_config: DownloadConfig,
 }
@@ -64,19 +67,17 @@ impl GiteaClient {
                 .context("Failed to create user agent header")?,
         );
 
-        if let Some(token) = token {
-            let auth_value = format!("token {}", token);
-            headers.insert(
+        let token = default_origin_token(token, &base, "https://gitea.com")?;
+        let credential = if let Some(token) = token {
+            Some((
                 header::AUTHORIZATION,
-                header::HeaderValue::from_str(&auth_value)
-                    .context("Failed to create authorization header")?,
-            );
-        }
-
-        let client = Client::builder()
-            .default_headers(headers)
-            .build()
-            .context("Failed to build HTTP client")?;
+                header::HeaderValue::from_str(&format!("token {token}"))
+                    .map_err(|_| anyhow::anyhow!("Invalid gitea API token header"))?,
+            ))
+        } else {
+            None
+        };
+        let client = ForgeClient::new(&base, headers, credential)?;
 
         Ok(Self {
             client,
@@ -88,6 +89,7 @@ impl GiteaClient {
     async fn get_json<T: for<'de> Deserialize<'de>>(&self, url: &str) -> Result<T> {
         let response = self
             .client
+            .api()
             .get(url)
             .send()
             .await
@@ -106,6 +108,7 @@ impl GiteaClient {
     async fn get_text(&self, url: &str) -> Result<String> {
         let response = self
             .client
+            .api()
             .get(url)
             .send()
             .await
@@ -121,26 +124,22 @@ impl GiteaClient {
 
     pub async fn download_file<F>(
         &self,
-        url: &str,
+        asset: &Asset,
         destination: &Path,
         progress: &mut Option<F>,
     ) -> Result<()>
     where
         F: FnMut(u64, u64),
     {
-        download_handler::download_file(
-            &self.client,
-            url,
-            destination,
-            progress,
-            self.download_config,
-        )
-        .await
+        self.client
+            .download(asset, destination, progress, self.download_config)
+            .await
     }
 
     pub async fn check_token(&self) -> Result<reqwest::Response> {
         let url = format!("{}/api/v1/user", self.base_url);
         self.client
+            .api()
             .get(&url)
             .send()
             .await

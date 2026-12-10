@@ -167,9 +167,11 @@ impl ProviderManager {
             }
             Provider::Github => {
                 if let Some(base) = base_url {
-                    let client =
-                        GithubClient::new(self.github_token.as_deref(), self.download_config)?
-                            .with_base_url(base)?;
+                    let client = GithubClient::with_base_url(
+                        self.github_token.as_deref(),
+                        Some(base),
+                        self.download_config,
+                    )?;
 
                     Ok(Box::new(GithubAdapter::new(client)))
                 } else {

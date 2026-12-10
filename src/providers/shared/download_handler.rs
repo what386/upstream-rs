@@ -57,22 +57,48 @@ pub async fn download_file<F>(
 where
     F: FnMut(u64, u64),
 {
+    download_file_with_redirect(client, None, url, destination, progress, download_config).await
+}
+
+pub(super) async fn download_file_with_redirect<F>(
+    client: &Client,
+    anonymous: Option<&Client>,
+    url: &str,
+    destination: &Path,
+    progress: &mut Option<F>,
+    download_config: DownloadConfig,
+) -> Result<()>
+where
+    F: FnMut(u64, u64),
+{
     cancellation::check()?;
     let started = Instant::now();
     tracing::info!(source = %crate::logging::source_url(url), "Download started");
 
-    let response = client.get(url);
-    let response = tokio::select! {
-        response = response.send() => response,
-        _ = cancellation::cancelled() => return Err(cancellation::Cancelled.into()),
-    }
-    .map_err(reqwest::Error::without_url)
-    .with_context(|| {
-        format!(
-            "Failed to download from {}",
-            crate::logging::source_url(url)
+    let mut response = request_download(client, url).await?;
+    let redirect_url = if anonymous.is_some()
+        && matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308)
+        && let Some(location) = response.headers().get(header::LOCATION)
+    {
+        Some(
+            response
+                .url()
+                .join(
+                    location
+                        .to_str()
+                        .context("Invalid download redirect header")?,
+                )
+                .context("Invalid download redirect URL")?,
         )
-    })?;
+    } else {
+        None
+    };
+    let (client, url) = if let (Some(client), Some(url)) = (anonymous, redirect_url.as_ref()) {
+        response = request_download(client, url.as_str()).await?;
+        (client, url.as_str())
+    } else {
+        (client, url)
+    };
 
     http_status::error_for_status(
         &response,
@@ -110,6 +136,20 @@ where
 
     tracing::info!(%source, bytes, elapsed_ms = started.elapsed().as_millis() as u64, "Download completed");
     Ok(())
+}
+
+async fn request_download(client: &Client, url: &str) -> Result<Response> {
+    tokio::select! {
+        response = client.get(url).send() => response,
+        _ = cancellation::cancelled() => return Err(cancellation::Cancelled.into()),
+    }
+    .map_err(reqwest::Error::without_url)
+    .with_context(|| {
+        format!(
+            "Failed to download from {}",
+            crate::logging::source_url(url)
+        )
+    })
 }
 
 fn parallel_worker_count(
