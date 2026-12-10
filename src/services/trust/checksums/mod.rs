@@ -105,52 +105,14 @@ impl<'a> ChecksumVerifier<'a> {
             entries = matrix::parse_matrix_checksums(&contents, &order_contents)?;
         }
 
-        if entries.is_empty() {
-            return Err(anyhow!("Checksum file is empty or invalid"));
-        }
-
-        let checksum_entry = if entries.len() == 1 && entries[0].filename.is_empty() {
-            // Bare hash file - assume it's for the asset we're verifying
-            &entries[0]
-        } else {
-            // Standard multi-entry checksum file
-            entries
-                .iter()
-                .find(|entry| entry.filename == asset_filename)
-                .or_else(|| {
-                    // If exact match not found, try matching just the basename
-                    entries.iter().find(|entry| {
-                        Path::new(&entry.filename)
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            == Some(asset_filename)
-                    })
-                })
-                .ok_or_else(|| {
-                    anyhow!(
-                        "No checksum found for asset '{}' in checksum file",
-                        asset_filename
-                    )
-                })?
-        };
-
-        let started = Instant::now();
-        if hashing::verify_checksum_async(asset_path, checksum_entry, checksum_progress).await? {
-            let algorithm = match checksum_entry.algo {
-                HashAlgo::Sha256 => "sha256",
-                HashAlgo::Sha512 => "sha512",
-            };
-
-            tracing::debug!(asset = %asset_path.display(), checksum_file = %checksum_path.name, algorithm, elapsed_ms = started.elapsed().as_millis() as u64, "Checksum verified");
-            return Ok(ChecksumVerificationResult::Verified(
-                VerifiedChecksumAsset {
-                    name: checksum_path.name,
-                    path: checksum_path.path,
-                },
-            ));
-        }
-
-        Err(anyhow!("Checksum mismatch for asset '{}'", asset_filename))
+        verify_manifest_entries(asset_path, &entries, true, checksum_progress).await?;
+        tracing::debug!(asset = %asset_path.display(), checksum_file = %checksum_path.name, "Checksum verified");
+        Ok(ChecksumVerificationResult::Verified(
+            VerifiedChecksumAsset {
+                name: checksum_path.name,
+                path: checksum_path.path,
+            },
+        ))
     }
 
     /// Locate and download a checksum asset, if the release exposes one.
@@ -164,13 +126,10 @@ impl<'a> ChecksumVerifier<'a> {
     where
         F: FnMut(u64, u64),
     {
-        let checksum_asset = assets::find_checksum_asset(release, asset_name);
-
-        let Some(asset) = checksum_asset else {
-            return Ok(None); // no checksum advertised
+        let Some(asset) = assets::find_checksum_asset(release, asset_name) else {
+            return Ok(None);
         };
 
-        // If this fails, it's a real error
         let path = self
             .provider_manager
             .download_asset(asset, provider, self.download_cache, dl_progress)
@@ -202,4 +161,70 @@ impl<'a> ChecksumVerifier<'a> {
 
         Ok(Some(path))
     }
+}
+
+pub(super) async fn verify_signed_manifest(
+    asset_path: &Path,
+    verified_bytes: Vec<u8>,
+) -> Result<()> {
+    let contents = crate::utils::filesystem::decode_utf8_or_utf16(verified_bytes)?;
+    let entries = manifest::parse_checksums(&contents);
+    // Only the manifest contents are signed. A bare digest authenticates no filename.
+    verify_manifest_entries(asset_path, &entries, false, &mut None::<fn(u64, u64)>).await
+}
+
+async fn verify_manifest_entries<C>(
+    asset_path: &Path,
+    entries: &[ChecksumEntry],
+    allow_bare_hash: bool,
+    checksum_progress: &mut Option<C>,
+) -> Result<()>
+where
+    C: FnMut(u64, u64),
+{
+    let asset_filename = asset_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| anyhow!("Invalid asset filename"))?;
+    if entries.is_empty() {
+        return Err(anyhow!("Checksum file is empty or invalid"));
+    }
+
+    let checksum_entry = if allow_bare_hash && entries.len() == 1 && entries[0].filename.is_empty()
+    {
+        &entries[0]
+    } else {
+        // Standard multi-entry checksum file
+        entries
+            .iter()
+            .find(|entry| entry.filename == asset_filename)
+            .or_else(|| {
+                // If exact match not found, try matching just the basename
+                entries.iter().find(|entry| {
+                    Path::new(&entry.filename)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        == Some(asset_filename)
+                })
+            })
+            .ok_or_else(|| {
+                anyhow!(
+                    "No checksum found for asset '{}' in checksum file",
+                    asset_filename
+                )
+            })?
+    };
+
+    let started = Instant::now();
+    if hashing::verify_checksum_async(asset_path, checksum_entry, checksum_progress).await? {
+        let algorithm = match checksum_entry.algo {
+            HashAlgo::Sha256 => "sha256",
+            HashAlgo::Sha512 => "sha512",
+        };
+
+        tracing::debug!(asset = %asset_path.display(), algorithm, elapsed_ms = started.elapsed().as_millis() as u64, "Asset digest matched");
+        return Ok(());
+    }
+
+    Err(anyhow!("Checksum mismatch for asset '{}'", asset_filename))
 }

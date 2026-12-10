@@ -1,18 +1,15 @@
-use super::{CosignPublicKey, SignatureScheme, SignatureVerificationStatus, read_asset_bytes};
-use anyhow::Result;
+use super::{CosignPublicKey, SignatureScheme, SignatureVerificationStatus};
 use sigstore::crypto::{CosignVerificationKey, Signature};
-use std::path::Path;
 
-pub async fn verify_cosign_signature(
-    asset_path: &Path,
+pub fn verify_cosign_signature(
+    bytes: &[u8],
     signature_contents: &str,
     trusted_keys: &[CosignPublicKey],
-) -> Result<SignatureVerificationStatus> {
+) -> SignatureVerificationStatus {
     if trusted_keys.is_empty() {
-        return Ok(SignatureVerificationStatus::NoTrustedKeyMatched);
+        return SignatureVerificationStatus::NoTrustedKeyMatched;
     }
 
-    let blob = read_asset_bytes(asset_path)?;
     let signature = signature_contents.trim();
     let mut saw_valid_key = false;
     let mut saw_parse_error = false;
@@ -26,21 +23,21 @@ pub async fn verify_cosign_signature(
         saw_valid_key = true;
 
         if verification_key
-            .verify_signature(Signature::Base64Encoded(signature.as_bytes()), &blob)
+            .verify_signature(Signature::Base64Encoded(signature.as_bytes()), bytes)
             .is_ok()
         {
-            return Ok(SignatureVerificationStatus::Verified {
+            return SignatureVerificationStatus::Verified {
                 scheme: SignatureScheme::Cosign,
                 key_id: key.id.clone(),
                 signature_asset: String::new(),
-            });
+            };
         }
     }
 
     if !saw_valid_key && saw_parse_error {
-        Ok(SignatureVerificationStatus::InvalidSignature)
+        SignatureVerificationStatus::InvalidSignature
     } else {
-        Ok(SignatureVerificationStatus::NoTrustedKeyMatched)
+        SignatureVerificationStatus::NoTrustedKeyMatched
     }
 }
 
@@ -51,27 +48,9 @@ mod tests {
     use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
     use p256::ecdsa::{DerSignature, SigningKey, signature::Signer};
     use p256::pkcs8::{EncodePublicKey, LineEnding};
-    use std::{
-        fs,
-        path::PathBuf,
-        time::{SystemTime, UNIX_EPOCH},
-    };
-
-    fn temp_root(name: &str) -> PathBuf {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-
-        std::env::temp_dir().join(format!("upstream-cosign-test-{name}-{nanos}"))
-    }
-
-    #[tokio::test]
-    async fn verify_cosign_signature_verifies_blob_bytes_with_pem_key() {
-        let root = temp_root("blob-bytes");
-        fs::create_dir_all(&root).expect("create root");
-        let artifact_path = root.join("checksums.txt");
-        fs::write(&artifact_path, b"payload bytes").expect("write artifact");
+    #[test]
+    fn verify_cosign_signature_verifies_blob_bytes_with_pem_key() {
+        let bytes = b"payload bytes";
 
         let signing_key = SigningKey::from_bytes((&[7_u8; 32]).into()).expect("create signing key");
         let public_key = signing_key
@@ -79,19 +58,17 @@ mod tests {
             .to_public_key_pem(LineEnding::LF)
             .expect("encode public key");
 
-        let signature: DerSignature = signing_key.sign(b"payload bytes");
+        let signature: DerSignature = signing_key.sign(bytes);
         let signature = BASE64_STANDARD.encode(signature.to_bytes());
 
         let status = verify_cosign_signature(
-            &artifact_path,
+            bytes,
             &signature,
             &[CosignPublicKey {
                 id: Some("fixture".to_string()),
                 key: public_key,
             }],
-        )
-        .await
-        .expect("verify cosign signature");
+        );
 
         assert!(matches!(
             status,
@@ -101,7 +78,5 @@ mod tests {
                 ..
             } if id == "fixture"
         ));
-
-        let _ = fs::remove_dir_all(root);
     }
 }

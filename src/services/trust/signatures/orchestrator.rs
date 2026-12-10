@@ -11,11 +11,12 @@ use anyhow::{Result, anyhow};
 use std::path::Path;
 
 use super::{
-    super::checksums::is_checksum_asset_name,
-    SignatureScheme, SignatureVerificationStatus, TrustedSignatureKeys,
+    super::checksums::{is_checksum_asset_name, verify_signed_manifest},
+    SignatureVerificationStatus, TrustedSignatureKeys,
     asset_selector::{find_signature_assets, signature_target_name},
     cosign::verify_cosign_signature,
     minisign::verify_minisign_signature,
+    read_asset_bytes,
 };
 
 enum SignatureTarget<'r> {
@@ -24,7 +25,7 @@ enum SignatureTarget<'r> {
 }
 
 struct ResolvedSignatureTarget {
-    name: String,
+    is_manifest: bool,
     path: std::path::PathBuf,
 }
 
@@ -83,7 +84,6 @@ impl<'a> SignatureVerifier<'a> {
 
             saw_targeted_signature = true;
 
-            let _ = &target.name;
             if let Some(cb) = progress_callback.as_mut() {
                 cb(PackageProgressEvent::Phase(
                     PackagePhase::VerifyingSignature,
@@ -97,31 +97,45 @@ impl<'a> SignatureVerifier<'a> {
 
             let signature_contents = read_utf8_or_utf16(&signature_path)?;
 
+            let target_bytes = if trusted_keys.minisign_public_keys.is_empty()
+                && trusted_keys.cosign_public_keys.is_empty()
+            {
+                Vec::new()
+            } else {
+                read_asset_bytes(&target.path)?
+            };
             let minisign_status = verify_minisign_signature(
-                &target.path,
+                &target_bytes,
                 &signature_contents,
                 &trusted_keys.minisign_public_keys,
-            )?;
+            );
+            let cosign_status = if matches!(
+                minisign_status,
+                SignatureVerificationStatus::Verified { .. }
+            ) {
+                SignatureVerificationStatus::NotChecked
+            } else {
+                verify_cosign_signature(
+                    &target_bytes,
+                    &signature_contents,
+                    &trusted_keys.cosign_public_keys,
+                )
+            };
 
-            if let SignatureVerificationStatus::Verified { key_id, .. } = minisign_status {
+            if let SignatureVerificationStatus::Verified { scheme, key_id, .. } = if matches!(
+                minisign_status,
+                SignatureVerificationStatus::Verified { .. }
+            ) {
+                &minisign_status
+            } else {
+                &cosign_status
+            } {
+                if target.is_manifest {
+                    verify_signed_manifest(asset_path, target_bytes).await?;
+                }
                 return Ok(SignatureVerificationStatus::Verified {
-                    scheme: SignatureScheme::Minisign,
-                    key_id,
-                    signature_asset: signature_asset.name.clone(),
-                });
-            }
-
-            let cosign_status = verify_cosign_signature(
-                &target.path,
-                &signature_contents,
-                &trusted_keys.cosign_public_keys,
-            )
-            .await?;
-
-            if let SignatureVerificationStatus::Verified { key_id, .. } = cosign_status {
-                return Ok(SignatureVerificationStatus::Verified {
-                    scheme: SignatureScheme::Cosign,
-                    key_id,
+                    scheme: *scheme,
+                    key_id: key_id.clone(),
                     signature_asset: signature_asset.name.clone(),
                 });
             }
@@ -182,7 +196,7 @@ impl<'a> SignatureVerifier<'a> {
 
         match Self::resolve_signature_target_asset(release, target_name, install_asset_name) {
             Some(SignatureTarget::InstallAsset) => Ok(Some(ResolvedSignatureTarget {
-                name: install_asset_name.to_string(),
+                is_manifest: false,
                 path: install_asset_path.to_path_buf(),
             })),
             Some(SignatureTarget::ReleaseAsset(target_asset)) => {
@@ -192,7 +206,7 @@ impl<'a> SignatureVerifier<'a> {
                     .await?;
 
                 Ok(Some(ResolvedSignatureTarget {
-                    name: target_asset.name.clone(),
+                    is_manifest: true,
                     path: target_path,
                 }))
             }
@@ -405,42 +419,27 @@ mod tests {
 
     #[test]
     fn verify_minisign_signature_returns_invalid_for_malformed_signature() {
-        let root = temp_root("invalid-signature");
-        fs::create_dir_all(&root).expect("create root");
-        let asset_path = root.join("tool.tar.gz");
-        fs::write(&asset_path, b"payload").expect("write asset");
-
         let keys = vec![MinisignPublicKey {
             id: Some("k1".to_string()),
             key: "RWQx2345invalidbase64".to_string(),
         }];
 
         let signature = fixture_string("trust/signatures/malformed.minisig");
-        let status = verify_minisign_signature(&asset_path, &signature, &keys)
-            .expect("invalid signature must return status");
+        let status = verify_minisign_signature(b"payload", &signature, &keys);
 
         assert!(matches!(
             status,
             SignatureVerificationStatus::InvalidSignature
         ));
-
-        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
     fn verify_minisign_signature_returns_verified_with_matching_key() {
-        let root = temp_root("verified");
-        fs::create_dir_all(&root).expect("create root");
-        let asset_path = root.join("tool.tar.gz");
-        fs::copy(
-            fixture_path("trust/signatures/valid-asset.bin"),
-            &asset_path,
-        )
-        .expect("copy asset fixture");
+        let bytes = fs::read(fixture_path("trust/signatures/valid-asset.bin")).expect("read asset");
 
         let signature = fixture_string("trust/signatures/valid-asset.bin.minisig");
         let keys = trusted_key_fixtures("trust/signatures/valid-keys.json");
-        let status = verify_minisign_signature(&asset_path, &signature, &keys).expect("status");
+        let status = verify_minisign_signature(&bytes, &signature, &keys);
         assert!(matches!(
             status,
             SignatureVerificationStatus::Verified {
@@ -448,8 +447,6 @@ mod tests {
                 ..
             } if id == "k-good"
         ));
-
-        let _ = fs::remove_dir_all(root);
     }
 
     #[tokio::test]

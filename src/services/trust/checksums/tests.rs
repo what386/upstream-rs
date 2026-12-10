@@ -4,6 +4,7 @@ use super::{
     hashing::{verify_checksum_async, verify_checksum_with_progress},
     manifest::parse_checksums,
     matrix::{looks_like_matrix_manifest, parse_matrix_checksums},
+    verify_signed_manifest,
 };
 use crate::models::common::enums::Provider;
 use crate::models::common::version::Version;
@@ -21,6 +22,35 @@ fn temp_root(name: &str) -> PathBuf {
         .unwrap_or(0);
 
     std::env::temp_dir().join(format!("upstream-checksum-test-{name}-{nanos}"))
+}
+
+#[tokio::test]
+async fn signed_manifest_must_match_the_selected_asset_name_and_content() {
+    let root = temp_root("signed-manifest");
+    fs::create_dir_all(&root).expect("create test directory");
+    let payload = b"abc";
+    let asset = root.join("tool.tar.gz");
+    fs::write(&asset, payload).expect("write package");
+    let digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    let manifest = format!("{digest}  tool.tar.gz\n").into_bytes();
+
+    verify_signed_manifest(&asset, manifest.clone())
+        .await
+        .expect("match signed manifest");
+    for contents in [format!("{digest}  another.tar.gz\n"), digest.to_owned()] {
+        assert!(
+            verify_signed_manifest(&asset, contents.into_bytes())
+                .await
+                .is_err()
+        );
+    }
+    fs::write(&asset, b"different contents").expect("replace test payload");
+    let error = verify_signed_manifest(&asset, manifest)
+        .await
+        .expect_err("reject mismatch");
+    assert!(error.to_string().contains("Checksum mismatch"));
+
+    fs::remove_dir_all(root).expect("remove test directory");
 }
 
 fn empty_release() -> Release {
