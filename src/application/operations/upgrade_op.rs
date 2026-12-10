@@ -124,6 +124,12 @@ pub enum UpgradePreviewEvent {
     Row(Box<UpgradePreviewRow>),
 }
 
+#[derive(Default)]
+pub struct UpgradePreview {
+    pub rows: Vec<UpgradePreviewRow>,
+    pub failures: Vec<(String, String)>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UpgradePackageResult {
     Upgraded { version: String },
@@ -223,7 +229,7 @@ impl<'a> UpgradeOperation<'a> {
         names: Option<&[String]>,
         force: bool,
         event_callback: &mut H,
-    ) -> Result<Vec<UpgradePreviewRow>>
+    ) -> Result<UpgradePreview>
     where
         H: FnMut(UpgradePreviewEvent),
     {
@@ -255,6 +261,7 @@ impl<'a> UpgradeOperation<'a> {
         let package_count = packages.len();
         let mut rows_by_index: Vec<Option<UpgradePreviewRow>> =
             (0..package_count).map(|_| None).collect();
+        let mut failures = Vec::new();
 
         let mut package_iter = packages.into_iter().enumerate();
         let mut pending = FuturesUnordered::new();
@@ -270,14 +277,20 @@ impl<'a> UpgradeOperation<'a> {
             pending.push(self.preview_package_at_index(idx, package, force));
         }
 
-        while let Some((idx, row)) = pending.next().await {
-            let row = row?;
-
-            if let Some(row) = row.clone() {
-                event_callback(UpgradePreviewEvent::Row(Box::new(row)));
+        while let Some((idx, name, result)) = pending.next().await {
+            cancellation::check()?;
+            match result {
+                Ok(Some(row)) => {
+                    event_callback(UpgradePreviewEvent::Row(Box::new(row.clone())));
+                    rows_by_index[idx] = Some(row);
+                }
+                Ok(None) => {}
+                Err(error) if error.is::<cancellation::Cancelled>() => return Err(error),
+                Err(error) => {
+                    tracing::error!(package = %name, error = %format_args!("{error:#}"), "Package update check failed");
+                    failures.push((name, output::error_summary(&error)));
+                }
             }
-
-            rows_by_index[idx] = row;
 
             if let Some((next_idx, next_package)) = package_iter.next() {
                 event_callback(UpgradePreviewEvent::Checking {
@@ -287,7 +300,10 @@ impl<'a> UpgradeOperation<'a> {
             }
         }
 
-        Ok(rows_by_index.into_iter().flatten().collect())
+        Ok(UpgradePreview {
+            rows: rows_by_index.into_iter().flatten().collect(),
+            failures,
+        })
     }
 
     async fn preview_package_at_index(
@@ -295,8 +311,13 @@ impl<'a> UpgradeOperation<'a> {
         idx: usize,
         package: Package,
         force: bool,
-    ) -> (usize, Result<Option<UpgradePreviewRow>>) {
-        (idx, self.preview_package_upgrade(package, force).await)
+    ) -> (usize, String, Result<Option<UpgradePreviewRow>>) {
+        let name = package.id.clone();
+        (
+            idx,
+            name,
+            self.preview_package_upgrade(package, force).await,
+        )
     }
 
     async fn preview_package_upgrade(

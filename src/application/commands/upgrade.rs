@@ -2,7 +2,7 @@ use crate::{
     application::commands::changelog::changelog_text_for_package,
     application::context::CommandContext,
     application::operations::upgrade_op::{
-        UpdateCheckRow, UpdateCheckStatus, UpgradeOperation, UpgradePackageResult,
+        UpdateCheckRow, UpdateCheckStatus, UpgradeOperation, UpgradePackageResult, UpgradePreview,
         UpgradePreviewEvent, UpgradeProgressEvent,
     },
     models::{common::enums::TrustMode, upstream::config::AppConfig},
@@ -236,7 +236,20 @@ pub async fn run(
         pb.finish_and_clear();
     }
 
-    let preview_rows = preview_result?;
+    let UpgradePreview {
+        rows: preview_rows,
+        failures: check_failures,
+    } = preview_result?;
+    for (name, error) in &check_failures {
+        eprintln!("Failed to check {name}: {error}");
+    }
+    if preview_rows.is_empty() {
+        if !check_failures.is_empty() {
+            anyhow::bail!("{} update check(s) failed", check_failures.len());
+        }
+        println!("No upgrades available.");
+        return Ok(());
+    }
 
     let impact = preview_rows.iter().fold(
         crate::services::packaging::disk_impact::DiskImpact::empty(),
@@ -244,11 +257,6 @@ pub async fn run(
     );
 
     if let Some(layout) = &live_layout {
-        if printed_live_rows == 0 {
-            println!("No upgrades available.");
-            return Ok(());
-        }
-
         if preview_rows.iter().all(|row| row.source_build) {
             println!();
         } else {
@@ -384,7 +392,15 @@ pub async fn run(
     };
 
     overall_pb.finish_and_clear();
-    if failed > 0 {
+    if !check_failures.is_empty() {
+        println!(
+            "{}",
+            output::warning(format!(
+                "Upgrade complete: {upgraded} upgraded, {failed} failed, {} update check(s) failed.",
+                check_failures.len()
+            ))
+        );
+    } else if failed > 0 {
         println!(
             "{}",
             output::warning(format!(
@@ -400,6 +416,16 @@ pub async fn run(
                 upgraded
             ))
         );
+    }
+
+    if !check_failures.is_empty() {
+        anyhow::bail!(
+            "{} update check(s) failed; {failed} package upgrade(s) failed",
+            check_failures.len()
+        );
+    }
+    if failed > 0 {
+        anyhow::bail!("{failed} package upgrade(s) failed");
     }
 
     Ok(())
@@ -727,6 +753,14 @@ fn check_failure_count(rows: &[UpdateCheckRow]) -> usize {
         .count()
 }
 
+fn apply_preview_failures(rows: &mut [UpdateCheckRow], failures: Vec<(String, String)>) {
+    for (name, error) in failures {
+        if let Some(row) = rows.iter_mut().find(|row| row.name == name) {
+            row.status = UpdateCheckStatus::Failed { error };
+        }
+    }
+}
+
 fn persist_check_cache(paths: &UpstreamPaths, rows: &[UpdateCheckRow]) -> Result<()> {
     crate::application::cancellation::check()?;
     let result = (|| -> Result<()> {
@@ -787,7 +821,7 @@ async fn run_check(
             .await;
 
         check_pb.finish_and_clear();
-        let rows = rows_result?;
+        let mut rows = rows_result?;
         persist_check_cache(paths, &rows)?;
         let available_names = rows
             .iter()
@@ -797,15 +831,16 @@ async fn run_check(
             })
             .collect::<Vec<_>>();
 
-        let preview_rows = if available_names.is_empty() {
-            Vec::new()
+        let preview = if available_names.is_empty() {
+            UpgradePreview::default()
         } else {
             package_upgrade
                 .preview_upgrade(Some(&available_names), false, &mut |_| {})
                 .await?
         };
 
-        render_check_table(&rows, &preview_rows);
+        apply_preview_failures(&mut rows, preview.failures);
+        render_check_table(&rows, &preview.rows);
         let failed = check_failure_count(&rows);
         if failed > 0 {
             anyhow::bail!("{failed} update check(s) failed");
@@ -833,7 +868,7 @@ async fn run_dry_run(
         .await;
 
     let impact = match &preview_rows {
-        Ok(rows) => rows.iter().fold(
+        Ok(preview) => preview.rows.iter().fold(
             crate::services::packaging::disk_impact::DiskImpact::empty(),
             |total, row| total + row.disk_impact.clone(),
         ),
@@ -843,7 +878,10 @@ async fn run_dry_run(
     output::print_disk_impact_with_size_rows(&impact, &[], true);
     output::action_note("resolve only (no download, no install, no metadata changes)");
     println!();
-    let rows = package_upgrade.check_detailed(names, &mut |_| {}).await?;
+    let mut rows = package_upgrade.check_detailed(names, &mut |_| {}).await?;
+    if let Ok(preview) = preview_rows {
+        apply_preview_failures(&mut rows, preview.failures);
+    }
 
     if rows.is_empty() {
         println!("{}", output::warning("No packages to check."));
