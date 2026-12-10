@@ -150,6 +150,30 @@ fn auth_commands_do_not_log_token_values() {
 }
 
 #[test]
+fn invalid_auth_assignments_fail_without_exposing_tokens() {
+    let home = TestHome::new("[logging]\nlevel = 'debug'\n");
+    let secret = "fake-token-for-redaction-test";
+    let result = home.run(
+        &[
+            "auth",
+            "set",
+            "github.api_token=valid-test-value",
+            &format!("gitub.api_token={secret}"),
+            secret,
+        ],
+        None,
+    );
+
+    assert!(!result.status.success());
+    let stdout = String::from_utf8_lossy(&result.stdout);
+    assert!(!stdout.contains("Auth saved."));
+    assert!(!stdout.contains(secret));
+    assert!(!String::from_utf8_lossy(&result.stderr).contains(secret));
+    let log = home.0.join(".upstream/upstream.log");
+    assert!(!fs::read_to_string(log).unwrap().contains(secret));
+}
+
+#[test]
 fn invalid_configuration_still_logs_command_failure() {
     let home = TestHome::new("invalid toml");
     assert!(!home.run(&["list", "--json"], None).status.success());

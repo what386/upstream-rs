@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -41,6 +42,37 @@ class HttpTests(unittest.TestCase):
                         "browser_download_url": self.server.url_for(name)}],
             **options,
         }
+
+    def test_dotslash_payload_is_not_resolved_as_another_descriptor(self) -> None:
+        os_name = {"darwin": "macos", "win32": "windows"}.get(sys.platform, sys.platform)
+        payload = b"fixture binary"
+        self.server.write_bytes("payload/tool", payload)
+        self.server.write_text("tool", "#!/usr/bin/env dotslash\n" + json.dumps({
+            "name": "tool",
+            "platforms": {
+                f"{os_name}-{platform_architecture()}": {
+                    "size": len(payload),
+                    "hash": "sha256",
+                    "digest": hashlib.sha256(payload).hexdigest(),
+                    "format": "raw",
+                    "path": "tool",
+                    "providers": [{"url": self.server.url_for("payload/tool")}],
+                },
+            },
+        }))
+        self.server.routes(self.json_route(
+            "/api/v1/repos/owner/tool/releases/tags/v1.0.0",
+            self.release("v1.0.0", "tool"),
+        ))
+
+        self.install("owner/tool", "--provider", "gitea", "--base-url", self.server.base_url,
+                     "--tag", "v1.0.0")
+
+        self.assertEqual(package_path(package_from_list("tool")).read_bytes(), payload)
+        requests = [request["path"] for request in self.server.requests()
+                    if request["method"] == "GET"]
+        self.assertEqual(requests.count("/artifacts/tool"), 1)
+        self.assertEqual(requests.count("/artifacts/payload/tool"), 1)
 
     def test_reinstall_options_dry_run_and_failed_resolution_preserve_install(self) -> None:
         api = "/api/v1/repos/owner/tool/releases"
