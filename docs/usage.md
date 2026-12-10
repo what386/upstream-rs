@@ -77,8 +77,8 @@ You can also use a source URL or installed command name, such as `upstream remov
 Pinned packages are skipped during upgrades.
 At the upgrade confirmation prompt, enter `c` to read release notes.
 
-Removal keeps cached files. Add `--purge` to remove that package's cache
-data too. Install, build, probe, upgrade, reinstall, and remove support `--dry-run`.
+Removal keeps reusable package caches and application configuration and data.
+Install, build, probe, upgrade, reinstall, and remove support `--dry-run`.
 
 ## Shell and desktop integration
 

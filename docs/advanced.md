@@ -49,7 +49,7 @@ Release installs, upgrades, and reinstalls support these `--trust` modes:
 | ------------- | ------------------------------------------------------------------------------------ |
 | `best-effort` | Default. Check available checksums and signatures; allow missing verification files. |
 | `checksum`    | Require a valid checksum.                                                            |
-| `signature`   | Require a valid signature.                                                           |
+| `signature`   | Require a valid signature on the asset or on a checksum manifest that contains it.   |
 | `all`         | Require both a valid checksum and signature.                                         |
 | `none`        | Skip verification.                                                                   |
 

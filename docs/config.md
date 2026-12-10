@@ -102,5 +102,9 @@ rate limits. Tokens are saved in `~/.upstream/metadata/auth.toml` and left out o
 exports.
 `auth reset` clears all tokens after confirmation.
 
+These token settings apply to the public provider origins (`https://api.github.com`,
+`https://gitlab.com`, and `https://gitea.com`). Custom forge hosts are accessed
+without these credentials.
+
 For settings that affect only one installed package, see
 [package settings](advanced.md#package-settings).
