@@ -494,7 +494,7 @@ impl<'a> PackageUpgrader<'a> {
                                 .replace(
                                     previous_package,
                                     PreparedInstall::new(updated_package, workspace),
-                                    desktop.unwrap_or(false),
+                                    restore_desktop,
                                     message_callback,
                                     progress_callback,
                                 )
