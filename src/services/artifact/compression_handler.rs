@@ -495,10 +495,19 @@ fn common_root(paths: &[PathBuf], extract_dir: &Path) -> Result<PathBuf> {
         };
 
         if std::fs::symlink_metadata(&single_dir)?.is_dir() {
-            // Move contents of single_dir up to extract_dir
-            for entry in std::fs::read_dir(&single_dir)? {
+            let entries = std::fs::read_dir(&single_dir)?.collect::<std::io::Result<Vec<_>>>()?;
+            // Preserve the layout when flattening would overwrite an existing path,
+            // including the parent itself for an archive laid out as name/name.
+            for entry in &entries {
                 cancellation::check()?;
-                let entry = entry?;
+                if crate::utils::filesystem::path_exists_no_follow(
+                    &extract_dir.join(entry.file_name()),
+                )? {
+                    return Ok(extract_dir.to_path_buf());
+                }
+            }
+            for entry in entries {
+                cancellation::check()?;
                 let dest = extract_dir.join(entry.file_name());
                 std::fs::rename(entry.path(), dest)?;
             }
@@ -627,6 +636,36 @@ mod tests {
 
         assert!(!extracted_root.join("pkg").exists());
         cleanup(&root).expect("cleanup");
+    }
+
+    #[test]
+    fn decompress_keeps_a_directory_with_a_same_named_child_intact() {
+        use std::io::Write;
+        use zip::{ZipWriter, write::SimpleFileOptions};
+
+        let root = temp_root("zip-same-name");
+        fs::create_dir_all(&root).unwrap();
+        let input = root.join("tool.zip");
+        let mut archive = ZipWriter::new(fs::File::create(&input).unwrap());
+        for (name, contents) in [
+            ("tool/LICENSE", b"license".as_slice()),
+            ("tool/tool", b"binary"),
+        ] {
+            archive
+                .start_file(name, SimpleFileOptions::default())
+                .unwrap();
+            archive.write_all(contents).unwrap();
+        }
+        archive.finish().unwrap();
+
+        let extracted = decompress(&input, &root.join("out")).unwrap();
+        assert_eq!(fs::read(extracted.join("tool/tool")).unwrap(), b"binary");
+        assert_eq!(
+            fs::read(extracted.join("tool/LICENSE")).unwrap(),
+            b"license"
+        );
+        assert!(!extracted.join("LICENSE").exists());
+        cleanup(&root).unwrap();
     }
 
     #[cfg(unix)]
