@@ -8,6 +8,15 @@ use anyhow::{Context, Result, anyhow};
 /// Atomically replace a file's contents by writing to a temp file in the same
 /// directory, syncing it, renaming it into place, and syncing the directory.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    write_atomic_with_permissions(path, bytes, None)
+}
+
+/// Atomically replace a file, creating it with mode 0o600 on Unix.
+pub(crate) fn write_atomic_private(path: &Path, bytes: &[u8]) -> Result<()> {
+    write_atomic_with_permissions(path, bytes, Some(0o600))
+}
+
+fn write_atomic_with_permissions(path: &Path, bytes: &[u8], unix_mode: Option<u32>) -> Result<()> {
     let parent = path
         .parent()
         .ok_or_else(|| anyhow!("Path '{}' has no parent directory", path.display()))?;
@@ -29,9 +38,17 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
         unique
     ));
 
-    let mut temp_file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if let Some(mode) = unix_mode {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(mode);
+    }
+    #[cfg(not(unix))]
+    let _ = unix_mode;
+
+    let mut temp_file = options
         .open(&temp_path)
         .with_context(|| format!("Failed to create temp file '{}'", temp_path.display()))?;
 

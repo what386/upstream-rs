@@ -515,7 +515,8 @@ impl<'a> PackageUpgrader<'a> {
 
             let selected_asset = match self
                 .installer
-                .resolve_release_asset(package, release, message_callback.as_mut())
+                .asset_selector()
+                .select_asset(package, release, message_callback.as_mut())
                 .await
             {
                 Ok(asset) => asset,

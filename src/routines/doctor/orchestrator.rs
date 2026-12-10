@@ -39,7 +39,7 @@ pub async fn run(names: Vec<String>, fix: bool, paths: &UpstreamPaths) -> Result
     );
 
     if app_config.is_some() {
-        checks::check_provider_tokens(auth.get_auth(), &all_packages, &mut report).await;
+        checks::check_provider_tokens(auth.get_auth(), &mut report).await;
     }
 
     if let Some(package_database) = &mut package_database {

@@ -35,19 +35,12 @@ impl<'a> AssetSelector<'a> {
     where
         H: FnMut(&str),
     {
-        if let Some(descriptor) = dotslash_parser::find_asset(release, package) {
-            let cache_key = format!("{}-dotslash", package_cache_key(&package.id));
-            let descriptor_cache = self.download_cache.join(cache_key);
-            std::fs::create_dir_all(&descriptor_cache).context(format!(
-                "Failed to create DotSlash download cache '{}'",
-                descriptor_cache.display()
-            ))?;
-            if let Some(asset) = self
-                .resolve_asset(package, descriptor, &descriptor_cache, message_callback)
+        if let Some(descriptor) = dotslash_parser::find_asset(release, package)
+            && let Some(asset) = self
+                .resolve_descriptor(package, descriptor, message_callback)
                 .await?
-            {
-                return Ok(asset);
-            }
+        {
+            return Ok(asset);
         }
 
         self.find_recommended_asset(release, package)
@@ -67,29 +60,29 @@ impl<'a> AssetSelector<'a> {
             .find_recommended_asset(&filtered_release, package)
     }
 
-    pub async fn try_resolve_selected_asset<H>(
+    pub async fn resolve_selected_asset<H>(
         &self,
         package: &Package,
         asset: &Asset,
-        package_download_cache: &Path,
         message_callback: Option<&mut H>,
-    ) -> Result<Option<Asset>>
+    ) -> Result<Asset>
     where
         H: FnMut(&str),
     {
-        if !dotslash_parser::is_asset(&asset.name, package) {
-            return Ok(None);
+        if dotslash_parser::is_asset(&asset.name, package)
+            && let Some(payload) = self
+                .resolve_descriptor(package, asset, message_callback)
+                .await?
+        {
+            return Ok(payload);
         }
-
-        self.resolve_asset(package, asset, package_download_cache, message_callback)
-            .await
+        Ok(asset.clone())
     }
 
-    async fn resolve_asset<H>(
+    async fn resolve_descriptor<H>(
         &self,
         package: &Package,
         descriptor: &Asset,
-        download_cache: &Path,
         mut message_callback: Option<&mut H>,
     ) -> Result<Option<Asset>>
     where
@@ -102,13 +95,15 @@ impl<'a> AssetSelector<'a> {
             ));
         }
 
+        let cache_key = format!("{}-dotslash", package_cache_key(&package.id));
+        let descriptor_cache = self.download_cache.join(cache_key);
         let mut no_progress: Option<fn(u64, u64)> = None;
         let descriptor_path = self
             .provider_manager
             .download_asset(
                 descriptor,
                 &package.provider,
-                download_cache,
+                &descriptor_cache,
                 &mut no_progress,
             )
             .await
@@ -132,6 +127,7 @@ impl<'a> AssetSelector<'a> {
             ));
         }
 
+        // Leave the download URL credential-free even if it points back to the forge.
         Ok(Some(Asset::with_filetype(
             selected.url,
             descriptor.id,

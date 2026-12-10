@@ -6,9 +6,9 @@ use crate::utils::platform::platform_info::{CpuArch, OSKind};
 
 #[derive(Debug, Clone)]
 pub struct Asset {
-    /// Download location shown to users and used to resolve relative zsync URLs.
+    /// Credential-free download location, also used to resolve relative zsync URLs.
     pub download_url: String,
-    /// Provider API endpoint used to fetch authenticated asset content.
+    /// Forge download endpoint eligible for credentials on the configured origin.
     pub api_download_url: Option<String>,
     pub id: u64,
     pub name: String,
@@ -23,6 +23,11 @@ pub struct Asset {
 }
 
 impl Asset {
+    pub fn with_authenticated_download(mut self) -> Self {
+        self.api_download_url = Some(self.download_url.clone());
+        self
+    }
+
     pub fn new(
         download_url: String,
         id: u64,

@@ -13,7 +13,7 @@ pub fn read_utf8_or_utf16(path: &Path) -> Result<String> {
         .with_context(|| format!("Failed to decode text file '{}'", path.display()))
 }
 
-fn decode_utf8_or_utf16(mut bytes: Vec<u8>) -> Result<String> {
+pub(crate) fn decode_utf8_or_utf16(mut bytes: Vec<u8>) -> Result<String> {
     if let Some(contents) = bytes.strip_prefix(&[0xFF, 0xFE]) {
         return decode_utf16(contents, u16::from_le_bytes, "UTF-16 LE");
     }

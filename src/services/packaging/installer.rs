@@ -88,7 +88,7 @@ impl<'a> PackageInstaller<'a> {
         self.provider_manager
     }
 
-    fn asset_selector(&self) -> AssetSelector<'_> {
+    pub(crate) fn asset_selector(&self) -> AssetSelector<'_> {
         AssetSelector::new(self.provider_manager, &self.download_cache)
     }
 
@@ -214,17 +214,9 @@ impl<'a> PackageInstaller<'a> {
                 )
                 .await
             }
-            PlannedInstallSource::LocalFiles { files, version } => {
-                self.install_local_files(
-                    plan.package,
-                    &files,
-                    version,
-                    &plan.add_entry,
-                    message_callback,
-                    progress_callback,
-                )
-                .await
-            }
+            PlannedInstallSource::LocalFiles { files, version } => self
+                .install_local_files_to_workspace(plan.package, &files, version, message_callback)
+                .context("Failed to install local files"),
         }
     }
 
@@ -344,7 +336,7 @@ impl<'a> PackageInstaller<'a> {
 
         self.ensure_workspace(&package.id)?;
         let package_name = package.id.clone();
-        let installed_package = {
+        {
             let progress_callback = std::cell::RefCell::new(progress_callback.as_mut());
             let mut bridged_progress = Some(|event: PackageProgressEvent| {
                 if let Some(cb) = progress_callback.borrow_mut().as_deref_mut() {
@@ -378,42 +370,7 @@ impl<'a> PackageInstaller<'a> {
         .context(format!(
             "Failed to perform installation for '{}'",
             package_name
-        ))?;
-
-        self.finish_installed_package(
-            installed_package,
-            add_entry,
-            message_callback,
-            progress_callback,
-        )
-        .await
-    }
-
-    pub async fn install_local_files<H, P>(
-        &mut self,
-        package: Package,
-        files: &[std::path::PathBuf],
-        version: crate::models::common::version::Version,
-        add_entry: &Option<bool>,
-        message_callback: &mut Option<H>,
-        progress_callback: &mut Option<P>,
-    ) -> Result<Package>
-    where
-        H: FnMut(&str),
-        P: FnMut(PackageProgressEvent),
-    {
-        self.ensure_workspace(&package.id)?;
-        let installed_package = self
-            .install_local_files_to_workspace(package, files, version, message_callback)
-            .context("Failed to install local files")?;
-
-        self.finish_installed_package(
-            installed_package,
-            add_entry,
-            message_callback,
-            progress_callback,
-        )
-        .await
+        ))
     }
 
     pub async fn preview_single_install(
@@ -495,36 +452,6 @@ impl<'a> PackageInstaller<'a> {
         })
     }
 
-    async fn finish_installed_package<H, P>(
-        &self,
-        installed_package: Package,
-        _add_entry: &Option<bool>,
-        message_callback: &mut Option<H>,
-        progress_callback: &mut Option<P>,
-    ) -> Result<Package>
-    where
-        H: FnMut(&str),
-        P: FnMut(PackageProgressEvent),
-    {
-        let _ = message_callback;
-        let _ = progress_callback;
-        Ok(installed_package)
-    }
-
-    pub async fn resolve_release_asset<H>(
-        &self,
-        package: &Package,
-        release: &Release,
-        message_callback: Option<&mut H>,
-    ) -> Result<Asset>
-    where
-        H: FnMut(&str),
-    {
-        self.asset_selector()
-            .select_asset(package, release, message_callback)
-            .await
-    }
-
     #[allow(clippy::too_many_arguments)]
     async fn install_package_asset_files<F, H, P>(
         &self,
@@ -557,18 +484,6 @@ impl<'a> PackageInstaller<'a> {
             "Failed to create package extraction cache '{}'",
             package_extract_cache.display()
         ))?;
-
-        let resolved_asset = self
-            .asset_selector()
-            .try_resolve_selected_asset(
-                &package,
-                asset,
-                &package_download_cache,
-                message_callback.as_mut(),
-            )
-            .await?;
-
-        let asset = resolved_asset.as_ref().unwrap_or(asset);
 
         if package.filetype == Filetype::Auto {
             message!(

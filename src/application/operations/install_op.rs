@@ -191,13 +191,18 @@ impl<'a> InstallOperation<'a> {
         cancellation::check()?;
         self.installer
             .ensure_name_available(self.package_database, &request.package.id)?;
+        let asset = self
+            .installer
+            .asset_selector()
+            .resolve_selected_asset(&request.package, request.asset, message_callback.as_mut())
+            .await?;
         let plan = self
             .installer
             .plan_install(InstallRequest {
                 package: request.package,
                 source: InstallSource::SelectedRelease {
                     release: request.release.clone(),
-                    asset: Box::new(request.asset.clone()),
+                    asset: Box::new(asset),
                 },
                 add_entry: request.add_entry,
                 trust_mode: request.trust_mode,
