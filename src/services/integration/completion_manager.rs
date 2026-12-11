@@ -1,5 +1,6 @@
 use anyhow::{Context, Result, anyhow};
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
@@ -20,6 +21,8 @@ macro_rules! message {
         }
     }};
 }
+
+const COMPLETION_OWNER_PREFIX: &str = "# Upstream completion ";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompletionShell {
@@ -345,6 +348,65 @@ impl<'a> CompletionManager<'a> {
 
     pub fn package_completion_paths(&self, executable_name: &str) -> [PathBuf; 4] {
         CompletionShell::ALL.map(|shell| self.completion_path(executable_name, shell))
+    }
+
+    pub(crate) fn install_owned_completion(
+        source: &Path,
+        destination: &Path,
+        package_key: &str,
+    ) -> Result<bool> {
+        if path_exists_no_follow(destination)? {
+            return Ok(false);
+        }
+        let mut contents = fs::read(source)?;
+        contents
+            .extend_from_slice(format!("\n{COMPLETION_OWNER_PREFIX}{package_key}\n").as_bytes());
+        if let Some(parent) = destination.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut file = match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(destination)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => return Ok(false),
+            Err(error) => return Err(error.into()),
+        };
+        if let Err(error) = file.write_all(&contents) {
+            drop(file);
+            let _ = fs::remove_file(destination);
+            return Err(error.into());
+        }
+        Ok(true)
+    }
+
+    pub(crate) fn owned_paths(&self, package_key: &str) -> Result<Vec<PathBuf>> {
+        let mut owned = Vec::new();
+        for shell in CompletionShell::ALL {
+            let entries = match fs::read_dir(self.completion_dir(shell)) {
+                Ok(entries) => entries,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error.into()),
+            };
+            for entry in entries {
+                let entry = entry?;
+                if !entry.file_type()?.is_file() {
+                    continue;
+                }
+                let Ok(contents) = fs::read(entry.path()) else {
+                    continue;
+                };
+                if contents.split(|&byte| byte == b'\n').any(|line| {
+                    line.strip_prefix(COMPLETION_OWNER_PREFIX.as_bytes())
+                        .and_then(|owner| owner.split(u8::is_ascii_whitespace).next())
+                        == Some(package_key.as_bytes())
+                }) {
+                    owned.push(entry.path());
+                }
+            }
+        }
+        Ok(owned)
     }
 
     fn remove_installed_completion_files(&self, executable_name: &str) -> Result<usize> {

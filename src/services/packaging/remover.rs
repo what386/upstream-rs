@@ -60,7 +60,7 @@ impl<'a> PackageRemover<'a> {
                 .xdg_applications_dir
                 .join(format!("{package_name}.desktop")),
         );
-        paths.extend(CompletionManager::new(self.paths).package_completion_paths(&package_name));
+        paths.extend(CompletionManager::new(self.paths).owned_paths(&package.storage_key())?);
         paths.extend(UnitManager::new(self.paths).backup_paths(&package.id)?);
         estimate_existing_paths(paths)
     }
@@ -229,12 +229,12 @@ impl<'a> PackageRemover<'a> {
 
         self.remove_runtime_link(package, message_callback)?;
 
-        CompletionManager::new(self.paths)
-            .remove_for_package(package.primary_executable_name(), message_callback)
-            .context(format!(
-                "Failed to remove completion files for '{}'",
-                package.id
-            ))?;
+        for path in CompletionManager::new(self.paths).owned_paths(&package.storage_key())? {
+            fs::remove_file(&path).with_context(|| {
+                format!("Failed to remove completion file '{}'", path.display())
+            })?;
+            message!(message_callback, "Removed completion: {}", path.display());
+        }
 
         Ok(())
     }

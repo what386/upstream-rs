@@ -763,10 +763,23 @@ mod tests {
         let mut previous = test_package("tool", install_path.clone());
         previous.icon_path = Some(old_icon_path.clone());
         let completion_path = paths.integration.bash_completions_dir.join("tool");
-        fs::write(&completion_path, b"old completion").expect("write old completion");
+        let completion_source = root.join("old-completion");
+        fs::write(&completion_source, b"old completion").unwrap();
+        crate::services::integration::CompletionManager::install_owned_completion(
+            &completion_source,
+            &completion_path,
+            &previous.storage_key(),
+        )
+        .unwrap();
         fs::create_dir_all(&paths.integration.nushell_completions_dir).unwrap();
         let nushell_path = paths.integration.nushell_completions_dir.join("tool.nu");
-        fs::write(&nushell_path, b"old Nushell completion").unwrap();
+        fs::write(&completion_source, b"old Nushell completion").unwrap();
+        crate::services::integration::CompletionManager::install_owned_completion(
+            &completion_source,
+            &nushell_path,
+            &previous.storage_key(),
+        )
+        .unwrap();
         let mut recovery_guard =
             ReplacementBackup::new(previous, install_path.clone(), backup_dir.clone())
                 .expect("create replacement backup");
@@ -809,12 +822,16 @@ mod tests {
 
         assert!(!backup_dir.exists());
         assert!(expected_symlink_path(&paths, "tool").exists());
-        assert_eq!(
-            fs::read(&completion_path).expect("read restored completion"),
-            b"old completion"
+        assert!(
+            fs::read(&completion_path)
+                .unwrap()
+                .starts_with(b"old completion")
         );
-
-        assert_eq!(fs::read(&nushell_path).unwrap(), b"old Nushell completion");
+        assert!(
+            fs::read(&nushell_path)
+                .unwrap()
+                .starts_with(b"old Nushell completion")
+        );
 
         assert_eq!(
             fs::read(&desktop_path).expect("read restored desktop"),

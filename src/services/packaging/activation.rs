@@ -151,20 +151,24 @@ impl PreparedInstall {
 
         let installed = CompletionManager::new(paths).package_completion_paths(&executable_name);
         let candidates = staged.into_iter().zip(installed);
+        let key = self.package.storage_key();
 
         for (source, destination) in candidates {
             if !source.exists() {
                 continue;
             }
 
-            move_into_vacant_path(&source, &destination).with_context(|| {
-                format!(
-                    "Failed to activate completion '{}' at '{}'",
-                    source.display(),
-                    destination.display()
-                )
-            })?;
-            activated.push(destination);
+            let created = CompletionManager::install_owned_completion(&source, &destination, &key)
+                .with_context(|| {
+                    format!(
+                        "Failed to activate completion '{}' at '{}'",
+                        source.display(),
+                        destination.display()
+                    )
+                })?;
+            if created {
+                activated.push(destination);
+            }
         }
 
         Ok(())
@@ -371,8 +375,8 @@ impl ReplacementBackup {
     }
 
     pub fn move_integrations(&mut self, paths: &UpstreamPaths) -> Result<()> {
-        for path in CompletionManager::new(paths)
-            .package_completion_paths(self.previous_package.primary_executable_name())
+        for path in
+            CompletionManager::new(paths).owned_paths(&self.previous_package.storage_key())?
         {
             self.move_integration(path, "completions")?;
         }
@@ -1359,29 +1363,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn activation_rollback_preserves_a_completion_it_could_not_install() {
-        use crate::services::integration::{CompletionManager, SymlinkManager};
-        use crate::services::packaging::PackageProgressEvent;
+    async fn upgrade_refreshes_managed_completions_and_preserves_custom_files() {
+        use crate::services::integration::CompletionManager;
+        use crate::services::packaging::{PackageProgressEvent, PackageRemover};
 
         let root = test_support::temp_root("upstream-package-activation", "completion-conflict");
         let paths = test_support::upstream_paths(&root);
         fs::create_dir_all(&paths.state.symlinks_dir).unwrap();
         let mut db = PackageDatabase::open(&paths.metadata.packages_database_file).unwrap();
         let prepared = stage_binary(&paths, "owner/tool", "tool", "tool.bin", b"payload");
-        let [fresh, existing, ..] = CompletionManager::new(&paths).package_completion_paths("tool");
+        let [managed, existing, ..] =
+            CompletionManager::new(&paths).package_completion_paths("tool");
         let [first, second, ..] = CompletionManager::with_paths(prepared.workspace.completions())
             .package_completion_paths("tool");
         fs::create_dir_all(existing.parent().unwrap()).unwrap();
         fs::write(&existing, b"user completion").unwrap();
         fs::write(first, b"staged completion").unwrap();
         fs::write(second, b"conflicting staged completion").unwrap();
-        let final_path = prepared
-            .final_package(&paths)
-            .unwrap()
-            .install_path
-            .unwrap();
-
-        let error = PackageActivator::new(&paths)
+        let activator = PackageActivator::new(&paths);
+        let package = activator
             .install_new(
                 &mut db,
                 prepared,
@@ -1390,16 +1390,41 @@ mod tests {
                 &mut None::<fn(PackageProgressEvent)>,
             )
             .await
-            .unwrap_err();
-        assert!(format!("{error:#}").contains("already exists"));
-        assert_eq!(fs::read(existing).unwrap(), b"user completion");
-        assert!(!fresh.exists());
-        assert!(!final_path.exists());
-        let links = SymlinkManager::new(&paths.state.symlinks_dir);
+            .unwrap();
+        assert_eq!(fs::read(&existing).unwrap(), b"user completion");
+        let edited_contents = fs::read_to_string(&managed)
+            .unwrap()
+            .replace("staged completion", "edited completion");
+        fs::write(&managed, format!("{edited_contents}# additional edit\n")).unwrap();
+
+        let prepared = stage_binary(&paths, "owner/tool", "tool", "tool.bin", b"new payload");
+        let [first, second, ..] = CompletionManager::with_paths(prepared.workspace.completions())
+            .package_completion_paths("tool");
+        fs::write(first, b"updated completion").unwrap();
+        fs::write(second, b"updated conflicting completion").unwrap();
+        let replacement = activator
+            .replace(
+                &package,
+                prepared,
+                false,
+                &mut None::<fn(&str)>,
+                &mut None::<fn(PackageProgressEvent)>,
+            )
+            .await
+            .unwrap();
+        let package = activator.persist(&mut db, replacement).unwrap();
         assert!(
-            !crate::utils::filesystem::path_exists_no_follow(&links.link_paths("tool")[0]).unwrap()
+            fs::read(&managed)
+                .unwrap()
+                .starts_with(b"updated completion\n")
         );
-        assert!(db.get_package("owner/tool").unwrap().is_none());
+        assert_eq!(fs::read(&existing).unwrap(), b"user completion");
+
+        PackageRemover::new(&paths)
+            .remove_package_files(&package, &mut None::<fn(&str)>)
+            .unwrap();
+        assert_eq!(fs::read(existing).unwrap(), b"user completion");
+        assert!(!managed.exists());
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -1569,7 +1594,11 @@ mod tests {
             .expect("activate new package");
 
         let active_path = paths.install.binaries_dir.join("tool");
-        assert_eq!(fs::read(installed_nushell).unwrap(), nushell_content);
+        assert!(
+            fs::read(installed_nushell)
+                .unwrap()
+                .starts_with(nushell_content)
+        );
         assert_eq!(updated.install_path.as_deref(), Some(active_path.as_path()));
         assert_eq!(
             fs::read(&active_path).expect("read active binary"),
