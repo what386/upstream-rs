@@ -87,8 +87,12 @@ class LocalBuildUpdateIntegrationTests(unittest.TestCase):
         )
 
     def test_updates_local_binary_and_preserves_package_identity_and_aliases(self) -> None:
+        lock = self.home / ".upstream/state/lock"
+        lock_inode = lock.stat().st_ino
         result = self.update()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(lock.stat().st_ino, lock_inode)
+        self.assertFalse(lock.with_suffix(".owner").exists())
         self.assertNotEqual(self.binary.read_bytes(), self.original_binary)
         self.assertIn("local build", result.stdout)
         if shutil.which("nu"):
@@ -133,3 +137,19 @@ class LocalBuildUpdateIntegrationTests(unittest.TestCase):
         self.assertEqual(self.nushell.read_text(), "# previous completion\n")
         self.assertEqual(self.bash_completion.read_text(), "# previous Bash completion\n")
         self.assertEqual(json.loads(self.cache.read_text()), self.snapshot)
+
+    def test_local_update_refuses_a_held_lock(self) -> None:
+        import fcntl
+
+        lock = self.home / ".upstream/state/lock"
+        owner = lock.with_suffix(".owner")
+        with lock.open("r+b") as lock_file:
+            fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            owner.write_text("upgrade (fixture)")
+
+            result = self.update()
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Another upstream operation holds the lock", result.stderr)
+            self.assertEqual(owner.read_text(), "upgrade (fixture)")
+            self.assertEqual(self.binary.read_bytes(), self.original_binary)

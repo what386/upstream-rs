@@ -3,6 +3,7 @@
 from contextlib import ExitStack, closing
 from datetime import datetime, timezone
 import argparse
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -110,17 +111,21 @@ def update(database, binary, work, version_output):
     version_kind = "Unknown" if version_text == "0.0.0" else "Semver"
     version_value = version_text if prerelease or "+" in version_text else None
 
-    # Publish a complete lock record before opening the SQLite transaction.
+    # Use the same persistent lock file and advisory lock as the CLI.
     lock = data_dir / "state/lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=lock.parent) as directory, ExitStack() as cleanup:
-        record = Path(directory) / "lock"
-        record.write_text(f"pid={os.getpid()}\noperation=install-local-build\n")
+    with lock.open("a+b") as lock_file, ExitStack() as cleanup:
         try:
-            os.link(record, lock)
-        except FileExistsError:
+            fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
             raise ValueError("Another upstream operation holds the lock. Try again after it finishes.") from None
-        cleanup.callback(lock.unlink)
+
+        owner = lock.with_suffix(".owner")
+        with TemporaryDirectory(dir=lock.parent) as directory:
+            record = Path(directory) / "owner"
+            record.write_text(f"install-local-build (PID {os.getpid()})")
+            os.replace(record, owner)
+        cleanup.callback(owner.unlink, missing_ok=True)
 
         with ExitStack() as temporary, ExitStack() as rollback:
             with closing(sqlite3.connect(database.as_uri() + "?mode=rw", uri=True)) as connection:
