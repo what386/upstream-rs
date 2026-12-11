@@ -63,7 +63,7 @@ pub(super) fn role_score(name: &str, package_name: &str) -> i32 {
     }
 
     if has("setup") || has("installer") {
-        score -= 25;
+        score -= 100;
     }
 
     if has("zsh") || has("bash") || has("fish") || has("completion") || has("completions") {
