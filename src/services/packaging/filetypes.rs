@@ -855,7 +855,7 @@ mod tests {
     #[test]
     fn archive_upgrade_keeps_the_saved_primary_when_normal_discovery_prefers_another_command() {
         use crate::{
-            models::{common::desktop_entry::DesktopEntry, upstream::PackageExecutable},
+            models::{artifact::DesktopEntry, upstream::PackageExecutable},
             services::packaging::staging::InstallWorkspace,
             utils::test_support,
         };

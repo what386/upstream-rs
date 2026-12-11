@@ -1615,7 +1615,7 @@ mod tests {
                 let content = fs::read_to_string(launcher).unwrap();
                 assert!(content.contains(&format!(
                     "Exec={}",
-                    crate::models::common::DesktopEntry::quote_exec_path(
+                    crate::models::artifact::DesktopEntry::quote_exec_path(
                         &installed.executables[0].path
                     )
                 )));

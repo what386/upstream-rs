@@ -1,60 +1,19 @@
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::str::FromStr;
 
 use anyhow::{Result, anyhow};
-use serde::Deserialize;
 
 use crate::{
-    models::common::enums::Filetype,
     models::{
+        artifact::dotslash::DotSlashFile,
+        common::enums::Filetype,
         provider::{Asset, Release},
         upstream::Package,
     },
     utils::platform::platform_info::{ArchitectureInfo, CpuArch, OSKind},
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DotSlashAsset {
-    pub dotslash_name: String,
-    pub platform: DotSlashPlatform,
-    pub filename: String,
-    pub url: String,
-    pub size: u64,
-    pub hash: String,
-    pub digest: String,
-    pub filetype: Filetype,
-    pub format: String,
-    pub path: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DotSlashPlatform {
-    pub key: String,
-    pub os: OSKind,
-    pub arch: CpuArch,
-}
-
-#[derive(Debug, Deserialize)]
-struct DotSlashFile {
-    name: String,
-    platforms: BTreeMap<String, DotSlashPlatformEntry>,
-}
-
-#[derive(Debug, Deserialize)]
-struct DotSlashPlatformEntry {
-    size: u64,
-    hash: String,
-    digest: String,
-    format: String,
-    path: String,
-    providers: Vec<DotSlashProvider>,
-}
-
-#[derive(Debug, Deserialize)]
-struct DotSlashProvider {
-    url: Option<String>,
-}
+pub use crate::models::artifact::dotslash::{DotSlashAsset, DotSlashPlatform};
 
 pub fn select_asset(contents: &str) -> Result<DotSlashAsset> {
     select_asset_for_architecture(contents, &ArchitectureInfo::new())

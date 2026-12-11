@@ -254,10 +254,8 @@ mod tests {
     use super::*;
     use crate::{
         models::{
-            common::{
-                DesktopEntry,
-                enums::{Channel, Filetype, Provider},
-            },
+            artifact::DesktopEntry,
+            common::enums::{Channel, Filetype, Provider},
             upstream::PackageExecutable,
         },
         services::integration::SymlinkManager,

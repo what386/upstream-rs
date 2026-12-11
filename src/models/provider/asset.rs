@@ -1,20 +1,8 @@
 use jiff::Timestamp;
 
-use crate::models::common::enums::Filetype;
+use crate::models::{artifact::dotslash::DotSlashChecksum, common::enums::Filetype};
 use crate::providers::assets::filenames::parser::{parse_arch, parse_filetype, parse_os};
 use crate::utils::platform::platform_info::{CpuArch, OSKind};
-
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum DotSlashHash {
-    Sha256,
-    Blake3,
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct DotSlashChecksum {
-    pub hash: DotSlashHash,
-    pub digest: String,
-}
 
 #[derive(Debug, Clone)]
 pub struct Asset {

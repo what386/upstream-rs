@@ -55,7 +55,7 @@ fn archive_has_desktop_data(root: &Path, package: &Package) -> bool {
                 continue;
             }
 
-            let mut entry = crate::models::common::DesktopEntry::default();
+            let mut entry = crate::models::artifact::DesktopEntry::default();
             let mut in_entry = false;
             for line in content.lines().map(str::trim) {
                 if line.starts_with('[') {

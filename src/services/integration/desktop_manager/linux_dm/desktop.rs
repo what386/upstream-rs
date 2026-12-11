@@ -1,7 +1,7 @@
 use super::super::StagedDesktopEntry;
 use super::LinuxDesktopHandler;
 use crate::{
-    models::common::{DesktopEntry, enums::Filetype},
+    models::{artifact::DesktopEntry, common::enums::Filetype},
     providers::assets::filenames::filesystem_name,
     utils::static_paths::UpstreamPaths,
 };
@@ -381,10 +381,8 @@ mod tests {
     use super::LinuxDesktopHandler;
     use crate::{
         models::{
-            common::{
-                DesktopEntry,
-                enums::{Channel, Filetype, Provider},
-            },
+            artifact::DesktopEntry,
+            common::enums::{Channel, Filetype, Provider},
             upstream::Package,
         },
         services::integration::DesktopManager,

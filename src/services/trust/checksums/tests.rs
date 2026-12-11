@@ -338,7 +338,7 @@ fn checksum_candidates_ignore_unrelated_sidecars_and_require_names_in_manifests(
 
 #[tokio::test]
 async fn verifies_dotslash_size_and_digests() {
-    use crate::models::provider::asset::{DotSlashChecksum, DotSlashHash};
+    use crate::models::artifact::dotslash::{DotSlashChecksum, DotSlashHash};
 
     let root = temp_root("dotslash-integrity");
     fs::create_dir_all(&root).unwrap();

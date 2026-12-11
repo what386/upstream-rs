@@ -3,7 +3,7 @@ use anyhow::Context;
 use anyhow::{Result, anyhow, bail};
 use std::path::Path;
 
-use crate::models::common::DesktopEntry;
+use crate::models::artifact::DesktopEntry;
 #[cfg(windows)]
 use crate::utils::platform::windows::quoting::{quote_windows_argument, split_windows_arguments};
 

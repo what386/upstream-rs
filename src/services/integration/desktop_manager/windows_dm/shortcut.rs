@@ -1,10 +1,7 @@
 use super::super::StagedDesktopEntry;
 use super::WindowsDesktopHandler;
 use crate::{
-    models::{
-        common::{DesktopEntry, enums::Filetype},
-        upstream::Package,
-    },
+    models::{artifact::DesktopEntry, common::enums::Filetype, upstream::Package},
     providers::assets::filenames::filesystem_name,
     services::integration::IconManager,
     utils::{filesystem::atomic_ops::write_atomic, static_paths::UpstreamPaths},

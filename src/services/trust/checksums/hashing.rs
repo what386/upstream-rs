@@ -1,6 +1,6 @@
 use super::{ChecksumEntry, HashAlgo};
 use crate::application::cancellation;
-use crate::models::provider::{Asset, asset::DotSlashHash};
+use crate::models::{artifact::dotslash::DotSlashHash, provider::Asset};
 use anyhow::{Context, Result, anyhow};
 use std::{fs, path::Path};
 

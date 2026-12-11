@@ -42,7 +42,7 @@ struct StagedDesktopEntry<'a> {
     #[cfg(windows)]
     staged_executable: Option<&'a Path>,
     filetype: &'a Filetype,
-    entry: crate::models::common::DesktopEntry,
+    entry: crate::models::artifact::DesktopEntry,
     path: &'a Path,
 }
 
@@ -91,7 +91,7 @@ impl PlatformDesktopHandler {
         package_id: &str,
         install_path: &Path,
         filetype: &Filetype,
-        entry: crate::models::common::DesktopEntry,
+        entry: crate::models::artifact::DesktopEntry,
         message_callback: &mut Option<H>,
     ) -> Result<PathBuf>
     where
@@ -468,7 +468,7 @@ impl<'a> DesktopManager<'a> {
 
         let mut desktop_package = package.clone();
         desktop_package.icon_path = icon_path.clone();
-        let desktop_entry = crate::models::common::DesktopEntry::from_package(&desktop_package);
+        let desktop_entry = crate::models::artifact::DesktopEntry::from_package(&desktop_package);
 
         if let Err(err) = self
             .backend
@@ -555,7 +555,7 @@ impl<'a> DesktopManager<'a> {
 
         let mut desktop_package = final_package.clone();
         desktop_package.icon_path = final_icon.clone();
-        let desktop_entry = crate::models::common::DesktopEntry::from_package(&desktop_package);
+        let desktop_entry = crate::models::artifact::DesktopEntry::from_package(&desktop_package);
         self.backend
             .create_staged_entry(
                 StagedDesktopEntry {

@@ -3,10 +3,8 @@ use std::{fs, path::Path};
 
 use crate::{
     models::{
-        provider::{
-            Asset, Release,
-            asset::{DotSlashChecksum, DotSlashHash},
-        },
+        artifact::dotslash::{DotSlashChecksum, DotSlashHash},
+        provider::{Asset, Release},
         upstream::Package,
     },
     providers::provider_manager::ProviderManager,
