@@ -46,3 +46,8 @@
 - [x] fix: keep tab completion from migrating the package database
       @created 2026-12-11 05:16
       @completed 2026-12-11 05:16
+
+- [x] fix: include more arch markers
+      @created 2026-12-11 05:26
+      @completed 2026-12-11 05:26
+
