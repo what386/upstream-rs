@@ -94,6 +94,9 @@ impl PreparedInstall {
         H: FnMut(&str),
     {
         let desktop_manager = DesktopManager::new(paths, &self.package.id)?;
+        #[cfg(target_os = "linux")]
+        let desktop_manager =
+            desktop_manager.with_appimage_resources(self.workspace.appimage_resources_dir());
 
         let mut final_package = self.final_package(paths)?;
         let desktop_path = self.workspace.desktop_path(&self.package.id)?;

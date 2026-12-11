@@ -1,5 +1,3 @@
-#[cfg(target_os = "linux")]
-use crate::services::artifact::AppImageExtractor;
 use crate::{models::common::enums::Filetype, utils::static_paths::UpstreamPaths};
 use anyhow::Result;
 use std::fs;
@@ -16,17 +14,9 @@ macro_rules! message {
 
 pub struct IconManager<'a> {
     paths: &'a UpstreamPaths,
-    #[cfg(target_os = "linux")]
-    extractor: &'a AppImageExtractor,
 }
 
 impl<'a> IconManager<'a> {
-    #[cfg(target_os = "linux")]
-    pub fn new(paths: &'a UpstreamPaths, extractor: &'a AppImageExtractor) -> Self {
-        Self { paths, extractor }
-    }
-
-    #[cfg(not(target_os = "linux"))]
     pub fn new(paths: &'a UpstreamPaths) -> Self {
         Self { paths }
     }
@@ -47,12 +37,8 @@ impl<'a> IconManager<'a> {
             Filetype::AppImage => {
                 #[cfg(target_os = "linux")]
                 {
-                    let squashfs_root = self.extractor.extract(path, message_callback, None)?;
-
-                    Self::search_embedded_icon(&squashfs_root, message_callback)
-                        .or_else(|| {
-                            Self::search_for_best_icon(&squashfs_root, name, message_callback)
-                        })
+                    Self::extracted_icons(path, &["png", "svg", "xpm", "ico", "svgz"])
+                        .next()
                         .or_else(|| self.search_system_icons(name, message_callback))
                 }
 
@@ -413,6 +399,14 @@ impl<'a> IconManager<'a> {
     }
 
     fn score_icon(path: &Path, app_name: &str) -> i32 {
+        Self::score_icon_at_size(
+            path,
+            app_name,
+            fs::metadata(path).ok().map(|metadata| metadata.len()),
+        )
+    }
+
+    pub(super) fn score_icon_at_size(path: &Path, app_name: &str, size: Option<u64>) -> i32 {
         let mut score = 0i32;
 
         let path_str = path.to_string_lossy().to_lowercase();
@@ -489,8 +483,7 @@ impl<'a> IconManager<'a> {
         }
 
         // File-size sanity
-        if let Ok(metadata) = fs::metadata(path) {
-            let size = metadata.len();
+        if let Some(size) = size {
             if size > 10_000_000 {
                 score -= 100;
             } else if size > 1_000_000 {
@@ -517,12 +510,11 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn packages_can_install_icons_with_the_same_source_name() {
-        use crate::{services::artifact::AppImageExtractor, utils::test_support};
+        use crate::utils::test_support;
 
         let root = test_support::temp_root("upstream-icons", "collision");
         let paths = test_support::upstream_paths(&root);
-        let extractor = AppImageExtractor::new("icon-test").unwrap();
-        let manager = IconManager::new(&paths, &extractor);
+        let manager = IconManager::new(&paths);
         let output = root.join("icons");
         for (name, contents) in [("first", "first icon"), ("second", "second icon")] {
             let source = root.join(name).join("icon.png");

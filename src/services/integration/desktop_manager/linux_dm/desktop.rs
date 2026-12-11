@@ -39,9 +39,7 @@ impl LinuxDesktopHandler {
             .to_string();
 
         entry = if *filetype == Filetype::AppImage {
-            let squashfs_root = self
-                .extractor
-                .extract(install_path, message_callback, None)?;
+            let squashfs_root = self.appimage_resources(install_path, &name, message_callback)?;
 
             let embedded = self
                 .find_and_parse_desktop_file(&squashfs_root, &name, message_callback)
@@ -74,8 +72,7 @@ impl LinuxDesktopHandler {
 
         let entry = if *request.filetype == Filetype::AppImage {
             let squashfs_root =
-                self.extractor
-                    .extract(request.staged_install_path, message_callback, None)?;
+                self.appimage_resources(request.staged_install_path, &name, message_callback)?;
 
             let embedded = self
                 .find_and_parse_desktop_file(&squashfs_root, &name, message_callback)

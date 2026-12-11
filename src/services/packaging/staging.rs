@@ -130,6 +130,11 @@ impl InstallWorkspace {
         &self.root
     }
 
+    #[cfg(target_os = "linux")]
+    pub(super) fn appimage_resources_dir(&self) -> PathBuf {
+        self.root.join("appimage-resources")
+    }
+
     pub fn completions(&self) -> CompletionPaths {
         self.completions.clone()
     }

@@ -145,6 +145,12 @@ pub struct CompletionManager<'a> {
 }
 
 impl<'a> CompletionManager<'a> {
+    #[cfg(target_os = "linux")]
+    pub(super) fn is_bundled_completion(executable_name: &str, path: &Path) -> bool {
+        classify_completion_path(executable_name, path)
+            .is_some_and(|candidate| shell_is_available(candidate.shell))
+    }
+
     pub fn new(paths: &'a UpstreamPaths) -> Self {
         Self {
             paths: CompletionPaths::from_upstream(paths),

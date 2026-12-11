@@ -372,28 +372,28 @@ where
 
     message!(message_callback, "Made '{}' executable", filename.display());
 
-    let extractor = if workspace.integration.systemd_units
+    let integration_root = if workspace.integration.systemd_units
         || workspace.integration.shell_completions
         || add_entry
     {
-        match crate::services::artifact::AppImageExtractor::new(&package.id) {
-            Ok(extractor) => Some(extractor),
-            Err(err) => {
-                message!(
-                    message_callback,
-                    "{}",
-                    style(format!("AppImage integration scan skipped: {err}")).yellow()
-                );
-
-                None
-            }
-        }
-    } else {
-        None
-    };
-
-    let integration_root = if let Some(extractor) = &extractor {
-        match extractor.extract(&out_path, message_callback, Some(extraction_progress)) {
+        let executable_name = executable_alias(
+            &filename.to_string_lossy(),
+            package.match_pattern.as_slice(),
+        )
+        .to_lowercase();
+        let resources = crate::services::integration::AppImageResources {
+            executable_name: &executable_name,
+            icon: add_entry,
+            completions: workspace.integration.shell_completions,
+            units: workspace.integration.systemd_units,
+        };
+        match crate::services::artifact::AppImageExtractor::extract_to(
+            &out_path,
+            &workspace.appimage_resources_dir(),
+            |image| resources.select(image),
+            message_callback,
+            Some(extraction_progress),
+        ) {
             Ok(root) => Some(root),
             Err(err) => {
                 crate::application::cancellation::check()?;
@@ -402,7 +402,6 @@ where
                     "{}",
                     style(format!("AppImage integration scan skipped: {err}")).yellow()
                 );
-
                 None
             }
         }

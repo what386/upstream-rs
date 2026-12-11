@@ -368,6 +368,13 @@ impl<'a> DesktopManager<'a> {
         Ok(Self { paths, backend })
     }
 
+    #[cfg(target_os = "linux")]
+    pub(crate) fn with_appimage_resources(mut self, path: PathBuf) -> Self {
+        let PlatformDesktopHandler::Linux(handler) = &mut self.backend;
+        handler.staged_resources = path.is_dir().then_some(path);
+        self
+    }
+
     fn package_settings(
         paths: &UpstreamPaths,
         package: &Package,

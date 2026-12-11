@@ -552,7 +552,7 @@ impl<'a> PackageUpgrader<'a> {
                             install_pkg,
                             release,
                             &selected_asset,
-                            &Some(false),
+                            &Some(restore_desktop),
                             trust_mode,
                             download_progress,
                             message_callback,

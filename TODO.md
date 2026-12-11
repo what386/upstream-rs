@@ -17,3 +17,7 @@
 - [x] fix: extract AppImages without execution and report progress
       @created 2026-12-11 05:55
       @completed 2026-12-11 14:15
+
+- [x] perf: extract only AppImage integration files during installation
+      @created 2026-12-11 14:35
+      @completed 2026-12-11 14:35

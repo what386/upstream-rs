@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+mod appimage_resources;
 mod completion_manager;
 mod desktop_manager;
 mod icon_manager;
@@ -6,6 +8,8 @@ mod shell_manager;
 mod symlink_manager;
 mod unit_manager;
 
+#[cfg(target_os = "linux")]
+pub(crate) use appimage_resources::AppImageResources;
 pub use completion_manager::CompletionPaths;
 pub use completion_manager::{CompletionManager, CompletionShell, CompletionSnapshot};
 pub use desktop_manager::{DesktopManager, DesktopSnapshot};

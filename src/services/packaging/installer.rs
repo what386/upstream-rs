@@ -669,7 +669,7 @@ impl<'a> PackageInstaller<'a> {
                         self.workspace(),
                         &appimage_path,
                         package,
-                        add_entry == Some(true),
+                        add_entry != Some(false),
                         message_callback,
                         &mut |extracted, total| {
                             if extracted == 0 {
