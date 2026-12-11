@@ -1,6 +1,6 @@
 use crate::storage::system::auth::AuthStorage;
+use crate::utils::toml_values::format_value;
 use anyhow::Result;
-use toml;
 
 pub struct AuthUpdater<'a> {
     auth_storage: &'a mut AuthStorage,
@@ -45,7 +45,7 @@ impl<'a> AuthUpdater<'a> {
 
         let value: toml::Value = self.auth_storage.try_get_value(key_path)?;
 
-        Ok(Self::format_value(&value))
+        Ok(format_value(&value))
     }
 
     pub fn set_bulk(&mut self, set_keys: &[String]) -> AuthBulkSetResult {
@@ -105,19 +105,6 @@ impl<'a> AuthUpdater<'a> {
         }
 
         Ok((key_path.to_string(), value.to_string()))
-    }
-
-    fn format_value(value: &toml::Value) -> String {
-        match value {
-            toml::Value::String(s) => s.clone(),
-            toml::Value::Integer(i) => i.to_string(),
-            toml::Value::Float(f) => f.to_string(),
-            toml::Value::Boolean(b) => b.to_string(),
-            toml::Value::Table(_) | toml::Value::Array(_) => {
-                toml::to_string_pretty(value).unwrap_or_else(|_| "{}".to_string())
-            }
-            toml::Value::Datetime(dt) => dt.to_string(),
-        }
     }
 }
 

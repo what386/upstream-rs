@@ -7,6 +7,7 @@ use toml;
 
 use crate::models::upstream::config::AppConfig;
 use crate::utils::filesystem::atomic_ops::write_atomic;
+use crate::utils::toml_values::flatten_table;
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -138,60 +139,13 @@ impl ConfigStorage {
         let root =
             public_config_value(&self.config).unwrap_or(toml::Value::Table(Default::default()));
 
-        Self::flatten_value(&root, "", 10, 0)
+        flatten_table(&root)
     }
 
     /// Resets all configuration to defaults.
     pub fn reset_to_defaults(&mut self) -> Result<()> {
         self.config = AppConfig::default();
         self.save_config()
-    }
-
-    fn flatten_value(
-        value: &toml::Value,
-        prefix: &str,
-        max_depth: usize,
-        current_depth: usize,
-    ) -> HashMap<String, String> {
-        let mut result = HashMap::new();
-
-        if current_depth >= max_depth {
-            return result;
-        }
-
-        match value {
-            toml::Value::String(s) => {
-                result.insert(prefix.to_string(), s.clone());
-            }
-            toml::Value::Integer(i) => {
-                result.insert(prefix.to_string(), i.to_string());
-            }
-            toml::Value::Float(f) => {
-                result.insert(prefix.to_string(), f.to_string());
-            }
-            toml::Value::Boolean(b) => {
-                result.insert(prefix.to_string(), b.to_string());
-            }
-            toml::Value::Table(table) => {
-                for (key, val) in table {
-                    let new_prefix = if prefix.is_empty() {
-                        key.clone()
-                    } else {
-                        format!("{}.{}", prefix, key)
-                    };
-
-                    result.extend(Self::flatten_value(
-                        val,
-                        &new_prefix,
-                        max_depth,
-                        current_depth + 1,
-                    ));
-                }
-            }
-            _ => {}
-        }
-
-        result
     }
 
     fn convert_value(&self, value: &str) -> Result<toml::Value> {

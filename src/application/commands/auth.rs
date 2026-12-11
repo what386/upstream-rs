@@ -1,3 +1,4 @@
+use super::format_settings;
 use crate::output::Status;
 use crate::{
     application::operations::auth_op::AuthUpdater, output, output::pager,
@@ -82,17 +83,7 @@ pub fn run_list(paths: &UpstreamPaths) -> Result<()> {
         return Ok(());
     }
 
-    let mut keys: Vec<_> = flattened.keys().collect();
-    keys.sort();
-    let mut auth_output = String::new();
-
-    for key in keys {
-        if let Some(value) = flattened.get(key) {
-            auth_output.push_str(&format!("  {} = {}\n", key, value));
-        }
-    }
-
-    pager::page_text(Some("Current auth"), &auth_output)?;
+    pager::page_text(Some("Current auth"), &format_settings(flattened))?;
 
     Ok(())
 }

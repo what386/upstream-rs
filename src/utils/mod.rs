@@ -3,6 +3,7 @@ pub mod human_units;
 pub mod math;
 pub mod name_match;
 pub mod platform;
+pub(crate) mod toml_values;
 
 #[cfg(feature = "testing_donotuseinrelease")]
 #[path = "../../tests/support/test_paths.rs"]

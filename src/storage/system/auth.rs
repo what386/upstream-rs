@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crate::models::upstream::AuthenticationConfig;
 use crate::utils::filesystem::atomic_ops::write_atomic_private;
+use crate::utils::toml_values::flatten_table;
 
 const AUTH_KEYS: &[&str] = &["github.api_token", "gitlab.api_token", "gitea.api_token"];
 
@@ -112,7 +113,7 @@ impl AuthStorage {
 
     pub fn get_flattened_auth(&self) -> HashMap<String, String> {
         let root = public_auth_value(&self.auth).unwrap_or(toml::Value::Table(Default::default()));
-        Self::flatten_value(&root, "", 10, 0)
+        flatten_table(&root)
     }
 
     pub fn reset_to_defaults(&mut self) -> Result<()> {
@@ -135,53 +136,6 @@ impl AuthStorage {
         }
 
         Ok(current.clone())
-    }
-
-    fn flatten_value(
-        value: &toml::Value,
-        prefix: &str,
-        max_depth: usize,
-        current_depth: usize,
-    ) -> HashMap<String, String> {
-        let mut result = HashMap::new();
-
-        if current_depth >= max_depth {
-            return result;
-        }
-
-        match value {
-            toml::Value::String(s) => {
-                result.insert(prefix.to_string(), s.clone());
-            }
-            toml::Value::Integer(i) => {
-                result.insert(prefix.to_string(), i.to_string());
-            }
-            toml::Value::Float(f) => {
-                result.insert(prefix.to_string(), f.to_string());
-            }
-            toml::Value::Boolean(b) => {
-                result.insert(prefix.to_string(), b.to_string());
-            }
-            toml::Value::Table(table) => {
-                for (key, val) in table {
-                    let new_prefix = if prefix.is_empty() {
-                        key.clone()
-                    } else {
-                        format!("{}.{}", prefix, key)
-                    };
-
-                    result.extend(Self::flatten_value(
-                        val,
-                        &new_prefix,
-                        max_depth,
-                        current_depth + 1,
-                    ));
-                }
-            }
-            _ => {}
-        }
-
-        result
     }
 
     fn convert_value(&self, value: &str) -> Result<toml::Value> {
