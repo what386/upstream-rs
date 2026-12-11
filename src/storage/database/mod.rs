@@ -112,14 +112,19 @@ fn schema_version(conn: &Connection) -> Result<u32> {
 mod tests {
     use super::*;
 
-    fn schema_before_executable_order() -> String {
-        SCHEMA_SQL.replace("    position INTEGER CHECK (position >= 0),\n", "")
+    fn schema_before_executable_order(schema: &str) -> String {
+        schema
+            .lines()
+            .filter(|line| line.trim() != "position INTEGER CHECK (position >= 0),")
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     #[test]
     fn migrates_v14_without_assigning_a_primary_to_legacy_packages() {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch(&schema_before_executable_order())
+        let windows_schema = SCHEMA_SQL.replace("\r\n", "\n").replace('\n', "\r\n");
+        conn.execute_batch(&schema_before_executable_order(&windows_schema))
             .unwrap();
         conn.execute_batch(
             "PRAGMA user_version = 14;
@@ -153,7 +158,7 @@ mod tests {
     #[test]
     fn migrates_v13_provider_constraint_without_losing_relations() {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch(&schema_before_executable_order().replace(", 'CratesIo'", ""))
+        conn.execute_batch(&schema_before_executable_order(SCHEMA_SQL).replace(", 'CratesIo'", ""))
             .unwrap();
         conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA user_version = 13;
             INSERT INTO packages (id, repo_slug, filetype, version_major, version_minor, version_patch, version_is_prerelease, channel, provider, install_type, is_pinned, last_upgraded)
@@ -190,8 +195,7 @@ mod tests {
     #[test]
     fn migrates_v11_provider_constraint_and_preserves_package_relations() {
         let conn = Connection::open_in_memory().unwrap();
-        let legacy_schema = schema_before_executable_order()
-            .replace("\r\n", "\n")
+        let legacy_schema = schema_before_executable_order(SCHEMA_SQL)
             .replace(", 'AppImageHub'", "")
             .replace("    desktop_launch_options TEXT,\n", "");
 
