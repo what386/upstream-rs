@@ -1,14 +1,14 @@
 use super::compression_handler::{reject_symlink_components, safe_join_extract_path};
 use crate::models::artifact::AppImageNode;
 use crate::providers::assets::filenames::filesystem_name;
+use crate::utils::filesystem::create_temp_dir;
 use crate::{application::cancellation, models::artifact::AppImage};
 use anyhow::{Context, Result};
 use backhand::InnerNode;
 use std::fs;
 use std::io::{Read, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, symlink};
+use std::os::unix::fs::{OpenOptionsExt, symlink};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 macro_rules! message {
     ($cb:expr, $($arg:tt)*) => {{
@@ -19,33 +19,17 @@ macro_rules! message {
 }
 
 pub struct AppImageExtractor {
-    extract_cache: PathBuf,
+    extract_cache: tempfile::TempDir,
 }
 
 impl AppImageExtractor {
-    pub fn new(package_id: &str) -> Result<Self> {
-        let temp_dir = std::env::temp_dir();
-        let pid = std::process::id();
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|duration| duration.as_nanos())
-            .unwrap_or(0);
-
+    pub fn new(package_id: &str, temp_dir: &Path) -> Result<Self> {
         let mut package_name = filesystem_name(package_id);
-        // Leave room in the filename for the process ID and timestamp.
+        // Leave room in the filename for the temporary directory suffix.
         package_name.truncate(100);
         let extract_cache =
-            temp_dir.join(format!("upstream-appimage-{pid}-{package_name}-{nonce}"));
-
-        fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&extract_cache)
-            .with_context(|| {
-                format!(
-                    "Failed to create AppImage extraction directory '{}'",
-                    extract_cache.display()
-                )
-            })?;
+            create_temp_dir(temp_dir, &format!("upstream-appimage-{package_name}-"))
+                .context("Failed to create AppImage extraction directory")?;
         Ok(Self { extract_cache })
     }
 
@@ -61,7 +45,7 @@ impl AppImageExtractor {
     {
         Self::extract_to(
             appimage_path,
-            &self.extract_cache.join("squashfs-root"),
+            &self.extract_cache.path().join("squashfs-root"),
             |image| {
                 Ok(image
                     .files()
@@ -74,7 +58,7 @@ impl AppImageExtractor {
     }
 
     pub(crate) fn integration_root(&self) -> PathBuf {
-        self.extract_cache.join("integration")
+        self.extract_cache.path().join("integration")
     }
 
     pub(crate) fn extract_to<H>(
@@ -191,12 +175,6 @@ fn extract_squashfs(
     Ok(())
 }
 
-impl Drop for AppImageExtractor {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.extract_cache);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,10 +184,11 @@ mod tests {
 
     #[test]
     fn extracts_without_execution_and_reports_uncompressed_bytes() {
-        let first = AppImageExtractor::new("github:owner/tool").unwrap();
-        let first_cache = first.extract_cache.clone();
-        let second = AppImageExtractor::new("github:other-owner/tool").unwrap();
-        let appimage = second.extract_cache.join("test.AppImage");
+        let temp = tempfile::tempdir().unwrap();
+        let first = AppImageExtractor::new("github:owner/tool", temp.path()).unwrap();
+        let first_cache = first.extract_cache.path().to_path_buf();
+        let second = AppImageExtractor::new("github:other-owner/tool", temp.path()).unwrap();
+        let appimage = second.extract_cache.path().join("test.AppImage");
         fs::write(&appimage, b"Not an AppImage").unwrap();
         let error = second
             .extract(&appimage, &mut None::<fn(&str)>, None)
@@ -219,6 +198,7 @@ mod tests {
         assert!(
             !second
                 .extract_cache
+                .path()
                 .join("squashfs-root.extracting")
                 .exists()
         );
@@ -263,7 +243,7 @@ mod tests {
         filesystem
             .push_symlink("../outside", "/escape", executable)
             .unwrap();
-        let outside = second.extract_cache.join("outside");
+        let outside = second.extract_cache.path().join("outside");
         fs::write(&outside, b"outside the extraction root").unwrap();
         let mut output = fs::OpenOptions::new().write(true).open(&appimage).unwrap();
         filesystem
@@ -341,10 +321,12 @@ mod tests {
 
     #[test]
     fn overlapping_extractions_for_the_same_package_own_separate_directories() {
-        let first = AppImageExtractor::new("github:owner/repeated").unwrap();
-        let second = AppImageExtractor::new("github:owner/repeated").unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let first = AppImageExtractor::new("github:owner/repeated", temp.path()).unwrap();
+        let second = AppImageExtractor::new("github:owner/repeated", temp.path()).unwrap();
 
         drop(first);
-        assert!(second.extract_cache.is_dir());
+        assert!(second.extract_cache.path().is_dir());
+        assert_eq!(second.extract_cache.path().parent(), Some(temp.path()));
     }
 }

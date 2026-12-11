@@ -1,6 +1,6 @@
 use std::fs;
-use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow};
 
@@ -11,6 +11,7 @@ use crate::routines::build::determine::determine_profile;
 use crate::routines::build::downloader::SourceDownloader;
 use crate::routines::build::profiles::handlers;
 use crate::routines::build::{BuildOutput, BuildRequest, scripts};
+use crate::utils::filesystem::create_temp_dir;
 use crate::utils::static_paths::UpstreamPaths;
 
 pub struct BuildWorker<'a> {
@@ -129,7 +130,8 @@ impl<'a> BuildWorker<'a> {
 
         Self::emit_status(line_callback, "Staging built artifact ...");
         cancellation::check()?;
-        let persisted_binaries = Self::persist_binaries(&artifact)?;
+        let (artifact_dir, persisted_binaries) =
+            Self::persist_binaries(&artifact, &self.paths.install.tmp_dir)?;
         let integration =
             crate::storage::system::config::ConfigStorage::new(&self.paths.config.config_file)?
                 .get_config()
@@ -161,6 +163,7 @@ impl<'a> BuildWorker<'a> {
             version,
             branch: source.branch,
             commit: source.commit,
+            _artifact_dir: Arc::new(artifact_dir),
         })
     }
 
@@ -173,88 +176,63 @@ impl<'a> BuildWorker<'a> {
         }
     }
 
-    fn persist_binaries(binaries: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    fn persist_binaries(
+        binaries: &[PathBuf],
+        temp_dir: &Path,
+    ) -> Result<(tempfile::TempDir, Vec<PathBuf>)> {
         anyhow::ensure!(!binaries.is_empty(), "Build produced no executable files");
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-        let directory =
-            std::env::temp_dir().join(format!("upstream-artifact-{}-{nonce}", std::process::id()));
+        let directory = create_temp_dir(temp_dir, "upstream-artifact-")?;
+        let mut staged = Vec::new();
+        for binary in binaries {
+            anyhow::ensure!(
+                binary.is_file(),
+                "Built binary '{}' is not a file",
+                binary.display()
+            );
 
-        fs::create_dir_all(&directory)?;
-        let result = (|| {
-            let mut staged = Vec::new();
-            for binary in binaries {
-                anyhow::ensure!(
-                    binary.is_file(),
-                    "Built binary '{}' is not a file",
-                    binary.display()
-                );
+            let filename = binary
+                .file_name()
+                .ok_or_else(|| anyhow!("Built binary has no filename"))?;
 
-                let filename = binary
-                    .file_name()
-                    .ok_or_else(|| anyhow!("Built binary has no filename"))?;
+            let destination = directory.path().join(filename);
+            anyhow::ensure!(
+                !destination.exists(),
+                "Duplicate built binary: {}",
+                filename.to_string_lossy()
+            );
 
-                let destination = directory.join(filename);
-                anyhow::ensure!(
-                    !destination.exists(),
-                    "Duplicate built binary: {}",
-                    filename.to_string_lossy()
-                );
-
-                fs::copy(binary, &destination)
-                    .with_context(|| format!("Failed to stage '{}'", binary.display()))?;
-                staged.push(destination);
-            }
-
-            Ok(staged)
-        })();
-
-        if result.is_err() {
-            let _ = fs::remove_dir_all(&directory);
+            fs::copy(binary, &destination)
+                .with_context(|| format!("Failed to stage '{}'", binary.display()))?;
+            staged.push(destination);
         }
 
-        result
+        Ok((directory, staged))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::BuildWorker;
-    use std::io::Write;
-    use std::time::{SystemTime, UNIX_EPOCH};
-    use std::{fs, path::PathBuf};
-
-    fn temp_root(name: &str) -> PathBuf {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-
-        std::env::temp_dir().join(format!("upstream-worker-test-{name}-{nanos}"))
-    }
+    use std::fs;
 
     #[test]
-    fn persist_artifact_copies_file_to_stable_temp_path() {
-        let root = temp_root("persist-artifact");
-        fs::create_dir_all(&root).expect("create temp root");
-        let src = root.join("tool");
-        let mut f = fs::File::create(&src).expect("create source artifact");
-        f.write_all(b"binary-data").expect("write source artifact");
+    fn staged_artifacts_are_cleaned_up_on_success_and_failure() {
+        let root = tempfile::tempdir().expect("create fixture root");
+        let src = root.path().join("tool");
+        let staging = root.path().join("staging");
+        fs::write(&src, b"binary-data").expect("write source artifact");
 
-        let persisted = BuildWorker::persist_binaries(std::slice::from_ref(&src))
-            .expect("persist artifact")
-            .remove(0);
+        let (directory, persisted) =
+            BuildWorker::persist_binaries(std::slice::from_ref(&src), &staging)
+                .expect("persist artifact");
+        assert_eq!(directory.path().parent(), Some(staging.as_path()));
+        assert_eq!(fs::read(&persisted[0]).unwrap(), b"binary-data");
 
-        assert!(persisted.exists());
-        assert_eq!(
-            fs::read(&persisted).expect("read persisted"),
-            b"binary-data"
-        );
+        drop(directory);
+        assert!(!persisted[0].exists());
 
-        assert_ne!(persisted, src);
-
-        let _ = fs::remove_dir_all(&root);
-        if let Some(parent) = persisted.parent() {
-            let _ = fs::remove_dir_all(parent);
-        }
+        let missing = root.path().join("missing");
+        assert!(BuildWorker::persist_binaries(&[src, missing], &staging).is_err());
+        assert_eq!(fs::read_dir(staging).unwrap().count(), 0);
     }
 }

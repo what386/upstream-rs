@@ -7,7 +7,7 @@ pub mod scripts;
 pub mod worker;
 pub mod workspace;
 
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 use crate::models::{
     common::{enums::Provider, version::Version},
@@ -37,4 +37,6 @@ pub struct BuildOutput {
     pub version: Version,
     pub branch: Option<String>,
     pub commit: Option<String>,
+    // Keep the staged binaries and their sidecars alive for every output clone.
+    _artifact_dir: Arc<tempfile::TempDir>,
 }

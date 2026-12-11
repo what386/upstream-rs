@@ -506,8 +506,7 @@ impl<'a> PackageUpgrader<'a> {
                 );
             };
 
-            let selected_asset = match self
-                .installer
+            let selected_asset = match staging_installer
                 .asset_selector()
                 .select_asset(package, release, message_callback.as_mut())
                 .await

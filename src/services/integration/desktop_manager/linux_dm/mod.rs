@@ -17,9 +17,9 @@ impl LinuxDesktopHandler {
         detection::should_auto_integrate(package)
     }
 
-    pub(super) fn new(package_id: &str) -> Result<Self> {
+    pub(super) fn new(package_id: &str, temp_dir: &Path) -> Result<Self> {
         Ok(Self {
-            extractor: AppImageExtractor::new(package_id)
+            extractor: AppImageExtractor::new(package_id, temp_dir)
                 .context("Failed to initialize AppImage extractor")?,
             staged_resources: None,
         })

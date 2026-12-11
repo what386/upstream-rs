@@ -154,7 +154,12 @@ impl<'a> SourceDownloader<'a> {
         });
 
         self.provider_manager
-            .download_asset(asset, provider, &self.archive_cache_dir, &mut progress)
+            .download_asset(
+                asset,
+                provider,
+                self.archive_cache_dir.path(),
+                &mut progress,
+            )
             .await
     }
 
@@ -163,7 +168,7 @@ impl<'a> SourceDownloader<'a> {
         downloaded: std::path::PathBuf,
         status_callback: &mut Option<&mut dyn FnMut(&str)>,
     ) -> Result<std::path::PathBuf> {
-        let extract_root = self.archive_cache_dir.join("extract");
+        let extract_root = self.archive_cache_dir.path().join("extract");
         std::fs::create_dir_all(&extract_root).context(format!(
             "Failed to create extraction root '{}'",
             extract_root.display()

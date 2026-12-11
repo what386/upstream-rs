@@ -23,15 +23,16 @@ use crate::{
             TrustVerificationStatus, TrustVerifier, TrustedSignatureKeys,
         },
     },
-    utils::static_paths::UpstreamPaths,
+    utils::{filesystem::create_temp_dir, static_paths::UpstreamPaths},
 };
 use anyhow::{Context, Result, anyhow};
 use console::style;
 use std::{
     fs, io,
-    path::{Path, PathBuf},
+    path::Path,
     time::{SystemTime, UNIX_EPOCH},
 };
+use tempfile::TempDir;
 
 macro_rules! message {
     ($cb:expr, $($arg:tt)*) => {{
@@ -55,8 +56,7 @@ pub struct PackageInstaller<'a> {
     paths: &'a UpstreamPaths,
     workspace: Option<InstallWorkspace>,
     pub(super) executable_selector: Option<super::ExecutableSelector>,
-    download_cache: PathBuf,
-    extract_cache: PathBuf,
+    scratch_dir: Option<TempDir>,
 }
 
 #[derive(Clone)]
@@ -89,7 +89,14 @@ impl<'a> PackageInstaller<'a> {
     }
 
     pub(crate) fn asset_selector(&self) -> AssetSelector<'_> {
-        AssetSelector::new(self.provider_manager, &self.download_cache)
+        AssetSelector::new(self.provider_manager, self.scratch_path())
+    }
+
+    fn scratch_path(&self) -> &Path {
+        self.scratch_dir
+            .as_ref()
+            .expect("installer scratch directory")
+            .path()
     }
 
     pub async fn plan_install(&self, request: InstallRequest) -> Result<InstallPlan> {
@@ -229,30 +236,7 @@ impl<'a> PackageInstaller<'a> {
     }
 
     pub fn new(provider_manager: &'a ProviderManager, paths: &'a UpstreamPaths) -> Result<Self> {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|duration| duration.as_nanos())
-            .unwrap_or(0);
-
-        let temp_path = std::env::temp_dir().join(format!("upstream-{nonce}"));
-        let download_cache = temp_path.join("downloads");
-        let extract_cache = temp_path.join("extracts");
-        fs::create_dir_all(&download_cache).context(format!(
-            "Failed to create download cache directory at '{}'",
-            download_cache.display()
-        ))?;
-        fs::create_dir_all(&extract_cache).context(format!(
-            "Failed to create extraction cache directory at '{}'",
-            extract_cache.display()
-        ))?;
-        Ok(Self {
-            provider_manager,
-            paths,
-            workspace: None,
-            executable_selector: None,
-            download_cache,
-            extract_cache,
-        })
+        Self::new_with_workspace(provider_manager, paths, None)
     }
 
     pub fn new_for_workspace(
@@ -260,25 +244,24 @@ impl<'a> PackageInstaller<'a> {
         paths: &'a UpstreamPaths,
         workspace: InstallWorkspace,
     ) -> Result<Self> {
-        let nonce = package_cache_key("installer");
-        let temp_path = std::env::temp_dir().join(format!("upstream-{nonce}"));
-        let download_cache = temp_path.join("downloads");
-        let extract_cache = temp_path.join("extracts");
-        fs::create_dir_all(&download_cache).context(format!(
-            "Failed to create download cache directory at '{}'",
-            download_cache.display()
-        ))?;
-        fs::create_dir_all(&extract_cache).context(format!(
-            "Failed to create extraction cache directory at '{}'",
-            extract_cache.display()
-        ))?;
+        Self::new_with_workspace(provider_manager, paths, Some(workspace))
+    }
+
+    fn new_with_workspace(
+        provider_manager: &'a ProviderManager,
+        paths: &'a UpstreamPaths,
+        workspace: Option<InstallWorkspace>,
+    ) -> Result<Self> {
+        let scratch_parent = workspace.as_ref().map(|_| paths.install.tmp_dir.as_path());
+        let scratch_dir = create_scratch_dir(scratch_parent)?;
         Ok(Self {
             provider_manager,
             paths,
-            executable_selector: workspace.executable_selector,
-            workspace: Some(workspace),
-            download_cache,
-            extract_cache,
+            executable_selector: workspace
+                .as_ref()
+                .and_then(|workspace| workspace.executable_selector),
+            workspace,
+            scratch_dir: Some(scratch_dir),
         })
     }
 
@@ -299,8 +282,13 @@ impl<'a> PackageInstaller<'a> {
 
     fn ensure_workspace(&mut self, package_name: &str) -> Result<()> {
         if self.workspace.is_none() {
-            self.workspace = Some(InstallWorkspace::new(self.paths, package_name)?);
-            self.workspace.as_mut().unwrap().executable_selector = self.executable_selector;
+            let mut workspace = InstallWorkspace::new(self.paths, package_name)?;
+            let scratch_dir = create_scratch_dir(Some(&self.paths.install.tmp_dir))?;
+            workspace.executable_selector = self.executable_selector;
+            self.workspace = Some(workspace);
+            if let Some(preview_scratch) = self.scratch_dir.replace(scratch_dir) {
+                close_scratch_dir(preview_scratch);
+            }
         }
 
         Ok(())
@@ -474,8 +462,8 @@ impl<'a> PackageInstaller<'a> {
         let _ = add_entry;
 
         let cache_key = package_cache_key(&package.id);
-        let package_download_cache = self.download_cache.join(&cache_key);
-        let package_extract_cache = self.extract_cache.join(&cache_key);
+        let package_download_cache = self.scratch_path().join("downloads").join(&cache_key);
+        let package_extract_cache = self.scratch_path().join("extracts").join(&cache_key);
         fs::create_dir_all(&package_download_cache).context(format!(
             "Failed to create package download cache '{}'",
             package_download_cache.display()
@@ -917,14 +905,30 @@ impl<'a> PackageInstaller<'a> {
     }
 }
 
-impl<'a> Drop for PackageInstaller<'a> {
+fn create_scratch_dir(parent: Option<&Path>) -> Result<TempDir> {
+    match parent {
+        Some(parent) => create_temp_dir(parent, "upstream-"),
+        None => tempfile::Builder::new()
+            .prefix("upstream-")
+            .tempdir()
+            .map_err(anyhow::Error::from),
+    }
+    .context("Failed to create installer cache directory")
+}
+
+fn close_scratch_dir(scratch_dir: TempDir) {
+    let path = scratch_dir.path().to_path_buf();
+    if let Err(error) = scratch_dir.close()
+        && error.kind() != io::ErrorKind::NotFound
+    {
+        tracing::warn!(path = %path.display(), %error, "Could not remove installer cache");
+    }
+}
+
+impl Drop for PackageInstaller<'_> {
     fn drop(&mut self) {
-        for path in [&self.extract_cache, &self.download_cache] {
-            if let Err(error) = fs::remove_dir_all(path)
-                && error.kind() != io::ErrorKind::NotFound
-            {
-                tracing::warn!(path = %path.display(), %error, "Could not remove installer cache");
-            }
+        if let Some(scratch_dir) = self.scratch_dir.take() {
+            close_scratch_dir(scratch_dir);
         }
     }
 }
@@ -932,7 +936,7 @@ impl<'a> Drop for PackageInstaller<'a> {
 #[cfg(test)]
 mod tests {
     use super::{InstallWorkspace, PackageInstaller};
-    use crate::models::common::enums::{Channel, Filetype, Provider};
+    use crate::models::common::enums::{Channel, Filetype, Provider, TrustMode};
     use crate::models::upstream::Package;
     use crate::providers::provider_manager::ProviderManager;
     use crate::services::artifact::archive_layout;
@@ -940,23 +944,16 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn cache_cleanup_logs_failure_and_continues() {
-        let root = test_support::temp_root("upstream-installer-test", "cache-cleanup");
-        let paths = test_support::upstream_paths(&root);
+    #[cfg(unix)]
+    fn cache_cleanup_logs_failure() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = test_support::upstream_paths(root.path());
         let provider_manager = ProviderManager::new(None, None, None, Default::default()).unwrap();
-        let extract_cache = root.join("extracts");
-        let download_cache = root.join("downloads");
-        let log_path = root.join("cleanup.log");
-        fs::create_dir_all(&download_cache).unwrap();
-        fs::write(&extract_cache, b"not a directory").unwrap();
-        let installer = PackageInstaller {
-            provider_manager: &provider_manager,
-            paths: &paths,
-            workspace: None,
-            executable_selector: None,
-            extract_cache,
-            download_cache: download_cache.clone(),
-        };
+        let installer = PackageInstaller::new(&provider_manager, &paths).unwrap();
+        let scratch_path = installer.scratch_path().to_path_buf();
+        fs::remove_dir_all(&scratch_path).unwrap();
+        fs::write(&scratch_path, b"not a directory").unwrap();
+        let log_path = root.path().join("cleanup.log");
 
         let subscriber = tracing_subscriber::fmt()
             .json()
@@ -973,13 +970,44 @@ mod tests {
             "Could not remove installer cache"
         );
 
-        assert_eq!(
-            event["fields"]["path"],
-            root.join("extracts").to_str().unwrap()
+        assert_eq!(event["fields"]["path"], scratch_path.to_str().unwrap());
+
+        fs::remove_file(scratch_path).unwrap();
+    }
+
+    #[tokio::test]
+    async fn failed_install_plan_cleans_up_scratch_directory() {
+        use crate::services::packaging::{InstallRequest, InstallSource};
+
+        let root = tempfile::tempdir().unwrap();
+        let paths = test_support::upstream_paths(root.path());
+        let provider_manager = ProviderManager::new(None, None, None, Default::default()).unwrap();
+        let installer = PackageInstaller::new(&provider_manager, &paths).unwrap();
+        let scratch_path = installer.scratch_path().to_path_buf();
+        fs::write(scratch_path.join("descriptor"), b"preview metadata").unwrap();
+        assert!(!paths.install.tmp_dir.exists());
+
+        let error = installer
+            .plan_install(InstallRequest {
+                package: make_package("tool", None, None),
+                source: InstallSource::LocalFiles {
+                    files: Vec::new(),
+                    version: crate::models::common::Version::new(1, 0, 0, false),
+                },
+                add_entry: None,
+                trust_mode: TrustMode::BestEffort,
+            })
+            .await
+            .err()
+            .expect("empty file list should fail planning");
+        assert!(
+            error
+                .to_string()
+                .contains("No local executable files were supplied")
         );
 
-        assert!(!download_cache.exists());
-        fs::remove_dir_all(root).unwrap();
+        drop(installer);
+        assert!(!scratch_path.exists());
     }
 
     fn make_package(
@@ -1053,7 +1081,13 @@ mod tests {
             .unwrap()
             .with_executable_selector(|root, _| Ok(root.join("application-choice")));
 
+        let preview_scratch = installer.scratch_path().to_path_buf();
         installer.ensure_workspace("tool").unwrap();
+        assert!(!preview_scratch.exists());
+        assert_eq!(
+            installer.scratch_path().parent(),
+            Some(paths.install.tmp_dir.as_path())
+        );
         let workspace = installer.take_workspace().unwrap();
         let staged =
             PackageInstaller::new_for_workspace(&provider_manager, &paths, workspace).unwrap();
@@ -1239,6 +1273,8 @@ mod tests {
 
         let installer = PackageInstaller::new_for_workspace(&provider_manager, &paths, workspace)
             .expect("staged installer");
+        let scratch_path = installer.scratch_path().to_path_buf();
+        assert_eq!(scratch_path.parent(), Some(paths.install.tmp_dir.as_path()));
 
         let mut package = make_package("tool", None, None);
         package.filetype = Filetype::Binary;
@@ -1261,6 +1297,9 @@ mod tests {
         assert!(staged_path.exists());
         assert!(!paths.install.binaries_dir.join("tool-bin").exists());
         assert!(!paths.state.symlinks_dir.join("tool").exists());
+
+        drop(installer);
+        assert!(!scratch_path.exists());
         fs::remove_dir_all(root).expect("cleanup");
     }
 

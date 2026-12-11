@@ -357,7 +357,10 @@ impl<'a> DesktopManager<'a> {
     #[cfg(not(target_os = "macos"))]
     pub fn new(paths: &'a UpstreamPaths, package_id: &str) -> Result<Self> {
         #[cfg(target_os = "linux")]
-        let backend = PlatformDesktopHandler::linux(LinuxDesktopHandler::new(package_id)?);
+        let backend = PlatformDesktopHandler::linux(LinuxDesktopHandler::new(
+            package_id,
+            &paths.install.tmp_dir,
+        )?);
 
         #[cfg(windows)]
         let backend = {

@@ -6,6 +6,27 @@ pub mod atomic_ops;
 pub mod manifest_sync;
 pub mod safe_move;
 
+pub(crate) fn create_temp_dir(parent: &Path, prefix: &str) -> Result<tempfile::TempDir> {
+    fs::create_dir_all(parent).with_context(|| {
+        format!(
+            "Failed to create temporary directory parent '{}'",
+            parent.display()
+        )
+    })?;
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o700));
+    }
+    builder.prefix(prefix).tempdir_in(parent).with_context(|| {
+        format!(
+            "Failed to create temporary directory in '{}'",
+            parent.display()
+        )
+    })
+}
+
 /// Read UTF-8 or BOM-marked UTF-16 text without reading the file twice.
 pub fn read_utf8_or_utf16(path: &Path) -> Result<String> {
     let bytes = fs::read(path).with_context(|| format!("Failed to read '{}'", path.display()))?;

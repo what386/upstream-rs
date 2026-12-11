@@ -1,5 +1,4 @@
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, anyhow};
 use indicatif::HumanBytes;
@@ -8,6 +7,7 @@ use crate::models::common::enums::{Channel, Provider};
 use crate::models::provider::Release;
 use crate::providers::assets::filenames::filesystem_name;
 use crate::providers::provider_manager::ProviderManager;
+use crate::utils::filesystem::create_temp_dir;
 use crate::utils::static_paths::UpstreamPaths;
 
 pub struct SourceDownload {
@@ -21,19 +21,13 @@ pub struct SourceDownloader<'a> {
     pub(super) provider_manager: &'a ProviderManager,
     pub(super) cache_dir: PathBuf,
     pub(super) source_archive_cache_dir: PathBuf,
-    pub(super) archive_cache_dir: PathBuf,
+    pub(super) archive_cache_dir: tempfile::TempDir,
 }
 
 impl<'a> SourceDownloader<'a> {
     pub fn new(provider_manager: &'a ProviderManager, paths: &UpstreamPaths) -> Result<Self> {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-
         let cache_dir = paths.dirs.cache_dir.join("build");
         let source_archive_cache_dir = paths.dirs.cache_dir.join("source");
-        let archive_cache_dir = std::env::temp_dir().join(format!("upstream-build-{nonce}"));
         std::fs::create_dir_all(&cache_dir).context(format!(
             "Failed to create build cache '{}'",
             cache_dir.display()
@@ -42,10 +36,8 @@ impl<'a> SourceDownloader<'a> {
             "Failed to create source archive cache '{}'",
             source_archive_cache_dir.display()
         ))?;
-        std::fs::create_dir_all(&archive_cache_dir).context(format!(
-            "Failed to create temporary build archive cache '{}'",
-            archive_cache_dir.display()
-        ))?;
+        let archive_cache_dir = create_temp_dir(&paths.install.tmp_dir, "upstream-build-")
+            .context("Failed to create temporary build archive cache")?;
 
         Ok(Self {
             provider_manager,
@@ -130,12 +122,6 @@ impl<'a> SourceDownloader<'a> {
         };
 
         Self::emit_status(status_callback, status);
-    }
-}
-
-impl<'a> Drop for SourceDownloader<'a> {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.archive_cache_dir);
     }
 }
 

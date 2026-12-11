@@ -9,6 +9,9 @@
 - [ ] feat: add macOS desktop launcher support (low) #desktop #macos
       @created 2026-09-19 16:51
 
+- [ ] cleanup: share config/auth setup
+      @created 2026-12-11 17:39
+
 
 ## Completed
 
@@ -19,4 +22,8 @@
 - [x] cleanup: share logic where possible
       @created 2026-12-11 17:36
       @completed 2026-12-11 17:36
+
+- [x] cleanup: remove duplicate temp dir
+      @created 2026-12-11 17:40
+      @completed 2026-12-11 17:53
 
