@@ -1,8 +1,30 @@
 # Changelog — upstream-cli
 
-*Generated on 2026-12-10*
+*Generated on 2026-12-11*
 
 _Generated on 2026-11-16_
+
+## 2.28.2 — 2026-12-11
+
+### Changes
+
+- fix: continue bulk upgrades after individual update checks fail
+- fix: return a nonzero status when an upgrade fails
+- fix: preserve same-name directory layouts when extracting archives
+- fix: initialize command links on a fresh install without hooks init
+- fix: preserve desktop launchers when upgrading source-built packages
+- fix: reject path-like executable aliases during rename
+- fix: report non-UTF-8 arguments without panicking at startup
+- fix: preserve prerelease and four-part versions and detect newer rolling releases
+- fix: keep both pattern flag spellings and filter excluded assets
+- fix: allow concurrent reads and editor sessions and bound waits for the operation lock
+- fix: allow config edit and reset when config.toml is invalid
+- fix: preserve user-authored completions on upgrade and removal
+- fix: add managed completions to zsh fpath before compinit
+- fix: name installed icons by package to prevent collisions
+- fix: replace leftover systemd units only when ownership matches
+- BREAKING: remove `hooks purge` and document manual uninstall
+
 
 ## 2.28.1 — 2026-12-10
 
