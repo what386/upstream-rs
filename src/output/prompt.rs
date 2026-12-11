@@ -48,13 +48,17 @@ fn format_prompt(prompt: impl fmt::Display, suffix: &str) -> String {
     format!("{}{}", style(prompt.to_string()).bold(), suffix)
 }
 
-fn confirm_impl(prompt: impl fmt::Display, default_yes: bool) -> anyhow::Result<bool> {
+pub(crate) fn require_confirmation_terminal() -> anyhow::Result<()> {
     if !io::stdin().is_terminal() {
         anyhow::bail!(
             "Confirmation required for non-interactive input. Re-run with --yes to continue."
         );
     }
+    Ok(())
+}
 
+fn confirm_impl(prompt: impl fmt::Display, default_yes: bool) -> anyhow::Result<bool> {
+    require_confirmation_terminal()?;
     let suffix = if default_yes { " [Y/n] " } else { " [y/N]: " };
     let term = prompt_term()?;
     term.write_str(&format_prompt(prompt, suffix))?;

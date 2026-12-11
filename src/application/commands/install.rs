@@ -197,6 +197,10 @@ async fn run_release_plan(
     paths: &UpstreamPaths,
     app_config: &AppConfig,
 ) -> Result<()> {
+    if !dry_run && !output::assume_yes() {
+        output::require_confirmation_terminal()?;
+    }
+
     let (version, semver) = source.selector.into_options();
     let trust_mode = source.trust_mode;
     let context = CommandContext::new(paths, app_config)?;

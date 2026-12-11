@@ -10,12 +10,12 @@ mod table;
 
 pub use markdown::MarkdownRenderer;
 pub use pager::set_no_pager;
-pub(crate) use prompt::confirm_explicitly;
 pub use prompt::{
     assume_yes, confirm_or_cancel, progress_for_prompts, prompt_text, prompt_text_with_suffix,
     select_executable_candidate, select_from_list, select_from_table,
     select_from_table_with_preview, set_assume_yes,
 };
+pub(crate) use prompt::{confirm_explicitly, require_confirmation_terminal};
 pub use search_table::{SearchTable, SearchTableRow};
 pub use status::error_summary_with_limit;
 pub(crate) use status::format_status_line;
