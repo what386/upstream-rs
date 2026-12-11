@@ -228,6 +228,7 @@ fn collision_path(path: &Path) -> PathBuf {
     {
         PathBuf::from(path.to_string_lossy().to_lowercase())
     }
+
     #[cfg(not(any(windows, target_os = "macos")))]
     {
         path.to_path_buf()
@@ -250,6 +251,7 @@ fn check_payload_owner(installed: &[Package], package_id: &str, destination: &Pa
             }
         }
     }
+
     Ok(())
 }
 
@@ -259,6 +261,7 @@ fn check_vacant_path(destination: &Path) -> Result<()> {
         "Activation destination '{}' already exists",
         destination.display()
     );
+
     Ok(())
 }
 
@@ -267,6 +270,7 @@ fn move_into_vacant_path(source: &Path, destination: &Path) -> Result<()> {
     if let Some(parent) = destination.parent() {
         fs::create_dir_all(parent)?;
     }
+
     safe_move::move_file_or_dir(source, destination)
 }
 
@@ -280,14 +284,17 @@ fn backup_completion(
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(error.into()),
     };
+
     anyhow::ensure!(
         metadata.is_file() || metadata.is_symlink(),
         "Refusing to replace non-file completion path '{}'",
         path.display()
     );
+
     let stored = backup_dir
         .join("completions")
         .join(backups.len().to_string());
+
     move_into_vacant_path(path, &stored)
         .with_context(|| format!("Failed to back up completion '{}'", path.display()))?;
     backups.push((path.to_path_buf(), stored));
@@ -477,6 +484,7 @@ impl<'a> PackageActivator<'a> {
             if replacing && installed_package.id == package.id {
                 continue;
             }
+
             for executable in &installed_package.executables {
                 for path in manager.link_paths(&executable.name) {
                     reserved_paths.insert(collision_path(&path), &installed_package.id);
@@ -488,6 +496,7 @@ impl<'a> PackageActivator<'a> {
             .iter()
             .map(|(path, _)| collision_path(path))
             .collect();
+
         let mut link_names = HashSet::new();
         for executable in &package.executables {
             let alias = &executable.name;
@@ -497,12 +506,14 @@ impl<'a> PackageActivator<'a> {
                 if let Some(owner) = reserved_paths.get(&key) {
                     bail!("Command alias '{alias}' is already owned by package '{owner}'");
                 }
+
                 let was_owned = previous_paths.contains(&key);
                 anyhow::ensure!(
                     link_names.insert(key),
                     "Duplicate runtime link '{}'",
                     path.display()
                 );
+
                 if path_exists_no_follow(&path)? {
                     anyhow::ensure!(
                         was_owned,
@@ -512,6 +523,7 @@ impl<'a> PackageActivator<'a> {
                 }
             }
         }
+
         Ok(())
     }
 
@@ -528,12 +540,14 @@ impl<'a> PackageActivator<'a> {
                         path.display(),
                         package.id
                     );
+
                     if !links.iter().any(|(link, _)| link == &path) {
                         links.push((path, executable.path.clone()));
                     }
                 }
             }
         }
+
         Ok(links)
     }
 
@@ -548,6 +562,7 @@ impl<'a> PackageActivator<'a> {
         if units_attempted && let Err(error) = UnitManager::new(self.paths).remove(package_id) {
             errors.push(format!("failed to remove user units: {error:#}"));
         }
+
         for path in activated_paths.iter().rev() {
             if let Err(error) = Self::remove_path_if_exists(path) {
                 errors.push(format!(
@@ -556,6 +571,7 @@ impl<'a> PackageActivator<'a> {
                 ));
             }
         }
+
         restore_integrations(completion_backups, &mut errors);
 
         if errors.is_empty() {
@@ -674,6 +690,7 @@ impl<'a> PackageActivator<'a> {
             "Package '{}' is already installed",
             prepared.package.id
         );
+
         self.check_activation_aliases(&installed, &prepared.package, &[], false)
             .context("Failed to activate runtime link")?;
         let destination = prepared
@@ -681,6 +698,7 @@ impl<'a> PackageActivator<'a> {
             .install_path
             .as_deref()
             .ok_or_else(|| anyhow!("Prepared package has no install path"))?;
+
         let destination = prepared.remap_path(self.paths, destination)?;
         check_payload_owner(&installed, &prepared.package.id, &destination)?;
         check_vacant_path(&destination)?;
@@ -839,9 +857,11 @@ impl<'a> PackageActivator<'a> {
             previous_package.id == prepared.package.id,
             "Replacement package ID does not match the installed package"
         );
+
         let previous_links = self.runtime_links_for_replacement(previous_package)?;
         let installed =
             PackageDatabase::open(&self.paths.metadata.packages_database_file)?.list_packages()?;
+
         self.check_activation_aliases(&installed, &prepared.package, &previous_links, true)?;
         if restore_desktop {
             prepared
@@ -922,6 +942,7 @@ impl<'a> PackageActivator<'a> {
                     message_callback,
                 );
             }
+
             backup.removed_links.push((path, target));
         }
 
@@ -1083,6 +1104,7 @@ impl<'a> PackageActivator<'a> {
             if let Some(callback) = message_callback.as_mut() {
                 callback(&format!("Restoring runtime link '{}'", path.display()));
             }
+
             if let Err(error) = SymlinkManager::create_symlink(target, path) {
                 errors.push(format!(
                     "failed to restore runtime link '{}': {error:#}",
@@ -1260,6 +1282,7 @@ mod tests {
             Provider::Github,
             None,
         );
+
         let mut package = super::super::filetypes::handle_file(
             &workspace,
             &asset,
@@ -1267,6 +1290,7 @@ mod tests {
             &mut None::<fn(&str)>,
         )
         .unwrap();
+
         package.executables[0].name = alias.to_owned();
         PreparedInstall::new(package, workspace)
     }
@@ -1294,6 +1318,7 @@ mod tests {
             )
             .await
             .unwrap();
+
         let rejected = activator
             .install_new(
                 &mut db,
@@ -1304,6 +1329,7 @@ mod tests {
             )
             .await
             .unwrap_err();
+
         assert!(format!("{rejected:#}").contains("already owned by package 'owner/tool'"));
         assert!(db.get_package("other/tool").unwrap().is_none());
 
@@ -1323,11 +1349,13 @@ mod tests {
             )
             .await
             .unwrap_err();
+
         assert!(
             rejected
                 .to_string()
                 .contains("overlaps the installation of package")
         );
+
         assert!(db.get_package("other/tool").unwrap().is_none());
 
         let second = activator
@@ -1346,6 +1374,7 @@ mod tests {
             )
             .await
             .unwrap();
+
         let rejected = activator
             .replace(
                 &second,
@@ -1356,11 +1385,13 @@ mod tests {
             )
             .await
             .unwrap_err();
+
         assert!(
             rejected
                 .to_string()
                 .contains("already owned by package 'owner/tool'")
         );
+
         let rejected = activator
             .replace(
                 &second,
@@ -1377,6 +1408,7 @@ mod tests {
             )
             .await
             .unwrap_err();
+
         assert!(
             rejected
                 .to_string()
@@ -1389,10 +1421,12 @@ mod tests {
             first_path,
             &paths.install.binaries_dir.join("release-tool.bin")
         );
+
         assert_eq!(
             second_path,
             &paths.install.binaries_dir.join("distinct.bin")
         );
+
         let links = SymlinkManager::new(&paths.state.symlinks_dir);
         for (name, path, contents) in [
             ("tool", first_path, b"first".as_slice()),
@@ -1401,6 +1435,7 @@ mod tests {
             assert_eq!(fs::read(path).unwrap(), contents);
             assert_eq!(fs::read(&links.link_paths(name)[0]).unwrap(), contents);
         }
+
         assert!(!paths.install.tmp_dir.join("other_tool.old").exists());
         fs::remove_dir_all(root).unwrap();
     }
@@ -1423,6 +1458,7 @@ mod tests {
         let [legacy_helper, ..] = completions.package_completion_paths("helper");
         let [first, second, ..] = CompletionManager::with_paths(prepared.workspace.completions())
             .package_completion_paths("tool");
+
         fs::create_dir_all(fish.parent().unwrap()).unwrap();
         fs::write(&fish, b"existing completion").unwrap();
         let unrelated = fish.with_file_name("another-command.fish");
@@ -1440,6 +1476,7 @@ mod tests {
             )
             .await
             .unwrap();
+
         assert_eq!(fs::read(&bash).unwrap(), b"staged completion");
         assert_eq!(fs::read(&fish).unwrap(), b"staged fish completion");
         fs::write(&bash, b"edited completion\n").unwrap();
@@ -1448,6 +1485,7 @@ mod tests {
         let prepared = stage_binary(&paths, "owner/tool", "tool", "tool.bin", b"new payload");
         let [first, second, ..] = CompletionManager::with_paths(prepared.workspace.completions())
             .package_completion_paths("tool");
+
         fs::write(first, b"updated completion").unwrap();
         fs::write(second, b"updated fish completion").unwrap();
         let replacement = activator
@@ -1460,6 +1498,7 @@ mod tests {
             )
             .await
             .unwrap();
+
         let package = activator.persist(&mut db, replacement).unwrap();
         assert_eq!(fs::read(&bash).unwrap(), b"updated completion");
         assert_eq!(fs::read(&fish).unwrap(), b"updated fish completion");
@@ -1474,6 +1513,7 @@ mod tests {
             fs::read(unrelated).unwrap(),
             b"another command's completion"
         );
+
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -1493,6 +1533,7 @@ mod tests {
         fs::create_dir_all(&fish).unwrap();
         let [first, second, ..] = CompletionManager::with_paths(prepared.workspace.completions())
             .package_completion_paths("tool");
+
         fs::write(first, b"staged completion").unwrap();
         fs::write(second, b"staged fish completion").unwrap();
 
@@ -1512,6 +1553,7 @@ mod tests {
                 .to_string()
                 .contains("non-file completion")
         );
+
         assert_eq!(fs::read(bash).unwrap(), b"existing completion");
         assert!(fish.is_dir());
         assert!(db.get_package("owner/tool").unwrap().is_none());
@@ -1930,6 +1972,7 @@ mod tests {
             fs::read(&install_path).expect("read restored binary"),
             b"old binary"
         );
+
         assert_eq!(fs::read(runtime_link).unwrap(), b"old binary");
 
         assert!(

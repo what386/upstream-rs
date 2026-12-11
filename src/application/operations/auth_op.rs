@@ -61,6 +61,7 @@ impl<'a> AuthUpdater<'a> {
                         .map(|(key, _)| key.trim())
                         .filter(|key| AuthStorage::is_auth_key(key))
                         .unwrap_or("assignment");
+
                     failures.push((key.to_owned(), err.to_string()));
                 }
             }

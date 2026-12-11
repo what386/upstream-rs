@@ -15,6 +15,7 @@ impl GoProfile {
         let Some((parent, name)) = target.rsplit_once('/') else {
             return target;
         };
+
         // Follow Go's default executable naming for major-version suffixes.
         if let Some(version) = name.strip_prefix('v')
             && !version.is_empty()
@@ -24,6 +25,7 @@ impl GoProfile {
         {
             return parent.rsplit('/').next().unwrap_or(parent);
         }
+
         name
     }
 
@@ -124,6 +126,7 @@ impl BuildProfileHandler for GoProfile {
         let name = Self::command_name(&target);
         #[cfg(windows)]
         let name = format!("{name}.exe");
+
         let artifact = project_dir.join(".upstream-build").join(name);
 
         if let Some(parent) = artifact.parent() {

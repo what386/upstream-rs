@@ -35,14 +35,17 @@ impl AppImageResources<'_> {
             if path.extension().is_none_or(|ext| ext != "desktop") {
                 continue;
             }
+
             let Some(file_node) = index.resolve_file(path) else {
                 continue;
             };
+
             entries.push((path.clone(), file_node));
 
             if !self.icon && !self.completions {
                 continue;
             }
+
             if let InnerNode::File(file) = &file_node.inner {
                 let mut desktop = String::new();
                 if image
@@ -81,6 +84,7 @@ impl AppImageResources<'_> {
                 if !matches!(node.inner, InnerNode::File(_)) {
                     continue;
                 }
+
                 let path = &node.fullpath;
                 if (self.units && unit_filename(path))
                     || (self.completions
@@ -100,8 +104,10 @@ impl AppImageResources<'_> {
             let extension = icon_extension(path)
                 .or_else(|| icon_extension(&node.fullpath))
                 .unwrap_or("png");
+
             entries.push((PathBuf::from(format!("/appimage-icon.{extension}")), node));
         }
+
         Ok(entries)
     }
 }
@@ -126,12 +132,14 @@ fn select_icon<'a>(
         {
             return Some((node.fullpath.as_path(), node));
         }
+
         if let Some(stem) = path.file_stem().and_then(|stem| stem.to_str())
             && let Some(matched) = best_icon(image, index, stem, true)
         {
             return Some(matched);
         }
     }
+
     let dir_icon = Path::new("/.DirIcon");
     index
         .resolve_file(dir_icon)
@@ -153,10 +161,12 @@ fn best_icon<'a>(
             if require_match && !path.file_stem()?.to_str()?.eq_ignore_ascii_case(name) {
                 return None;
             }
+
             let node = index.resolve_file(path)?;
             let InnerNode::File(file) = &node.inner else {
                 return None;
             };
+
             let score = IconManager::score_icon_at_size(path, name, Some(file.file_len() as u64));
             Some((score, path, node))
         })

@@ -230,12 +230,14 @@ impl Version {
         if let Ok(version) = Self::parse(cleaned) {
             return Ok(version);
         }
+
         if let Some(core) = Self::find_triplet(cleaned)
             && let Some(index) = cleaned.find(&core)
             && let Ok(version) = Self::parse(&cleaned[index..])
         {
             return Ok(version);
         }
+
         Self::from_filename(cleaned)
     }
 
@@ -313,8 +315,10 @@ impl Version {
                 if let Self::Semver { full, .. } = &mut version {
                     *full = Some(format!("{triplet}.{revision}{suffix}"));
                 }
+
                 return Ok(version);
             }
+
             return Self::parse_strict_semver(s);
         }
 
@@ -351,6 +355,7 @@ impl Version {
                 full: Some(format!("{major}.{minor}.{patch}.{revision}")),
             });
         }
+
         Ok(Self::new(major, minor, patch, false))
     }
 
@@ -421,6 +426,7 @@ impl Version {
                         i += 1;
                     }
                 }
+
                 return Some(s[major_start..i].to_string());
             }
         }
@@ -508,6 +514,7 @@ impl PartialOrd for Version {
                         .and_then(|value| value.parse::<u32>().ok())
                         .unwrap_or(0)
                 };
+
                 let core = (a_major, a_minor, a_patch, revision(a_full), !a_pre).cmp(&(
                     b_major,
                     b_minor,
@@ -731,11 +738,13 @@ mod tests {
             four,
             serde_json::from_str(&serde_json::to_string(&four).unwrap()).unwrap()
         );
+
         let four_rc = Version::from_tag("release-2.0.0.10-rc.1").unwrap();
         assert_eq!(four_rc.to_string(), "2.0.0.10-rc.1");
         assert!(four_rc < four);
         assert!(four_rc > Version::from_tag("v2.0.0.9").unwrap());
     }
+
     #[test]
     fn extraction_prefers_semver_and_supports_datetime_wrappers() {
         assert_eq!(

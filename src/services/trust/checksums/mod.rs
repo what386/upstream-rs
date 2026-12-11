@@ -79,6 +79,7 @@ impl<'a> ChecksumVerifier<'a> {
                 .provider_manager
                 .download_asset(checksum, provider, self.download_cache, dl_progress)
                 .await?;
+
             let contents = read_utf8_or_utf16(&path)?;
             let mut entries = manifest::parse_checksums(&contents);
             if entries.is_empty() && matrix::looks_like_matrix_manifest(&contents) {
@@ -88,9 +89,11 @@ impl<'a> ChecksumVerifier<'a> {
                         "Checksum file '{}' uses a matrix format but release does not expose 'checksums_hashes_order'",
                         checksum.name
                     ))?;
+
                 let order_contents = read_utf8_or_utf16(&order_path)?;
                 entries = matrix::parse_matrix_checksums(&contents, &order_contents)?;
             }
+
             let Some(entry) = matching_entry(&entries, asset_filename, is_sidecar) else {
                 if is_sidecar {
                     return Err(anyhow!(
@@ -99,8 +102,10 @@ impl<'a> ChecksumVerifier<'a> {
                         checksum.name
                     ));
                 }
+
                 continue;
             };
+
             verify_entry(asset_path, asset_filename, entry, checksum_progress).await?;
             tracing::debug!(asset = %asset_path.display(), checksum_file = %checksum.name, "Checksum verified");
             return Ok(ChecksumVerificationResult::Verified(
@@ -110,6 +115,7 @@ impl<'a> ChecksumVerifier<'a> {
                 },
             ));
         }
+
         Ok(ChecksumVerificationResult::Missing)
     }
 
@@ -146,6 +152,7 @@ pub(super) async fn verify_signed_manifest(
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or_else(|| anyhow!("Invalid asset filename"))?;
+
     anyhow::ensure!(!entries.is_empty(), "Checksum file is empty or invalid");
     let entry = matching_entry(&entries, filename, false).ok_or_else(|| {
         anyhow!(
@@ -153,6 +160,7 @@ pub(super) async fn verify_signed_manifest(
             filename
         )
     })?;
+
     verify_entry(asset_path, filename, entry, &mut None::<fn(u64, u64)>).await
 }
 
@@ -167,6 +175,7 @@ fn matching_entry<'a>(
     {
         return Some(entry);
     }
+
     entries
         .iter()
         .find(|entry| entry.filename == asset_filename)
@@ -194,5 +203,6 @@ where
         tracing::debug!(asset = %asset_path.display(), elapsed_ms = started.elapsed().as_millis() as u64, "Asset digest matched");
         return Ok(());
     }
+
     Err(anyhow!("Checksum mismatch for asset '{}'", asset_filename))
 }

@@ -22,6 +22,7 @@ impl AppImage {
         let offset = squashfs_offset(&mut input)?;
         let filesystem = FilesystemReader::from_reader_with_offset(input, offset)
             .context("Could not read the embedded SquashFS filesystem")?;
+
         Ok(Self { filesystem })
     }
 
@@ -62,6 +63,7 @@ impl<'a> AppImageIndex<'a> {
                             if link.link.is_absolute() {
                                 return None;
                             }
+
                             resolved.pop();
                             path = resolved.join(&link.link).join(components.as_path());
                             continue 'links;
@@ -73,12 +75,14 @@ impl<'a> AppImageIndex<'a> {
                     _ => return None,
                 }
             }
+
             return self
                 .0
                 .get(resolved.as_path())
                 .copied()
                 .filter(|node| matches!(node.inner, InnerNode::File(_)));
         }
+
         None
     }
 }
@@ -95,13 +99,16 @@ fn squashfs_offset(input: &mut (impl Read + Seek)) -> Result<u64> {
         &header[..4] == b"\x7fELF",
         "AppImage does not start with an ELF header"
     );
+
     if &header[8..11] == b"AI\x01" {
         bail!("Type 1 AppImages use ISO 9660 and cannot be extracted by the SquashFS reader");
     }
+
     ensure!(
         &header[8..11] == b"AI\x02",
         "Missing Type 2 AppImage signature"
     );
+
     let big_endian = match header[5] {
         1 => false,
         2 => true,
@@ -114,6 +121,7 @@ fn squashfs_offset(input: &mut (impl Read + Seek)) -> Result<u64> {
             2 => (64, 40..48, 58..60, 60..62, 64, 24..32, 32..40),
             _ => bail!("Invalid AppImage ELF class"),
         };
+
     input.read_exact(&mut header[16..header_size])?;
     let read_int = |bytes: &[u8]| {
         if big_endian {
@@ -127,12 +135,14 @@ fn squashfs_offset(input: &mut (impl Read + Seek)) -> Result<u64> {
                 .fold(0_u64, |value, &byte| value << 8 | u64::from(byte))
         }
     };
+
     let table_start = read_int(&header[section_table]);
     let entry_size = read_int(&header[entry_size]);
     ensure!(
         table_start >= header_size as u64 && entry_size == section_size,
         "Invalid ELF section table"
     );
+
     let mut count = read_int(&header[count]);
     let mut section = [0_u8; 64];
     if count == 0 {
@@ -141,6 +151,7 @@ fn squashfs_offset(input: &mut (impl Read + Seek)) -> Result<u64> {
         input.read_exact(&mut section[..entry_size as usize])?;
         count = read_int(&section[file_length.clone()]);
     }
+
     // The Type 2 runtime appends SquashFS after the section table and file-backed sections.
     let mut end = entry_size
         .checked_mul(count)
@@ -156,10 +167,12 @@ fn squashfs_offset(input: &mut (impl Read + Seek)) -> Result<u64> {
         if matches!(read_int(&section[4..8]), 0 | 8) {
             continue;
         }
+
         let section_end = read_int(&section[file_offset.clone()])
             .checked_add(read_int(&section[file_length.clone()]))
             .filter(|&end| end < file_size)
             .context("ELF section lies outside the AppImage")?;
+
         end = end.max(section_end);
     }
 
@@ -172,6 +185,7 @@ fn squashfs_offset(input: &mut (impl Read + Seek)) -> Result<u64> {
         &magic == b"hsqs",
         "AppImage has no SquashFS payload at the end of its ELF runtime"
     );
+
     Ok(end)
 }
 

@@ -97,6 +97,7 @@ impl AppImageExtractor {
         fs::create_dir(&pending)?;
         let result = extract_squashfs(appimage_path, &pending, select, progress)
             .and_then(|()| fs::rename(&pending, destination).map_err(Into::into));
+
         if let Err(error) = result {
             let _ = fs::remove_dir_all(&pending);
             return Err(error)
@@ -126,6 +127,7 @@ fn extract_squashfs(
         })
         .try_fold(0_u64, u64::checked_add)
         .context("AppImage uncompressed size overflows")?;
+
     if let Some(callback) = progress.as_mut() {
         callback(0, total);
     }
@@ -142,12 +144,14 @@ fn extract_squashfs(
                 if let Some(parent) = path.parent() {
                     fs::create_dir_all(parent)?;
                 }
+
                 let mut output = fs::OpenOptions::new()
                     .write(true)
                     .create_new(true)
                     .mode(0o600 | (u32::from(node.header.permissions) & 0o777))
                     .open(&path)
                     .with_context(|| format!("Could not create '{}'", path.display()))?;
+
                 let mut input = image.read_file(file)?;
                 let size = file.file_len() as u64;
                 let start = written;
@@ -174,6 +178,7 @@ fn extract_squashfs(
         reject_symlink_components(root, path)?;
         symlink(target, path)?;
     }
+
     for (path, _) in links {
         if !path
             .canonicalize()
@@ -182,6 +187,7 @@ fn extract_squashfs(
             fs::remove_file(path)?;
         }
     }
+
     Ok(())
 }
 
@@ -208,6 +214,7 @@ mod tests {
         let error = second
             .extract(&appimage, &mut None::<fn(&str)>, None)
             .unwrap_err();
+
         assert!(format!("{error:#}").contains("Truncated ELF header"));
         assert!(
             !second
@@ -246,6 +253,7 @@ mod tests {
         ] {
             filesystem.push_file(data, path, executable).unwrap();
         }
+
         filesystem
             .push_symlink("usr/tool.png", "/.DirIcon", executable)
             .unwrap();
@@ -279,11 +287,13 @@ mod tests {
         let permissions = fs::metadata(extracted.join("AppRun"))
             .unwrap()
             .permissions();
+
         assert_ne!(permissions.mode() & 0o100, 0);
         assert!(fs::symlink_metadata(extracted.join("escape")).is_err());
         assert_eq!(fs::read(outside).unwrap(), b"outside the extraction root");
         let full_size =
             (bytes.len() * 2 + desktop.len() + icon.len() + unit.len() + completion.len()) as u64;
+
         assert_eq!(progress.first(), Some(&(0, full_size)));
         assert_eq!(progress.last(), Some(&(full_size, full_size)));
         assert!(progress.len() > 2);
@@ -299,6 +309,7 @@ mod tests {
             completions: false,
             units: true,
         };
+
         let mut progress = Vec::new();
         let staged = AppImageExtractor::extract_to(
             &appimage,
@@ -308,6 +319,7 @@ mod tests {
             Some(&mut |done, total| progress.push((done, total))),
         )
         .unwrap();
+
         assert_eq!(fs::read(staged.join("tool.desktop")).unwrap(), desktop);
         assert_eq!(fs::read(staged.join("appimage-icon.png")).unwrap(), icon);
         assert_eq!(fs::read(staged.join("tool.service")).unwrap(), unit);

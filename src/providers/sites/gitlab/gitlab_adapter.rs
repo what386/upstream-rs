@@ -114,6 +114,7 @@ impl GitlabAdapter {
                 .and_then(Self::asset_name_from_url)
                 .or_else(|| Self::asset_name_from_url(&link.url))
                 .unwrap_or(link.name);
+
             let download_url = link.direct_asset_url.unwrap_or(link.url);
             let created_at = Self::parse_timestamp(&dto.created_at);
 
@@ -174,6 +175,7 @@ impl GitlabAdapter {
         {
             return None;
         }
+
         Some(name.to_owned())
     }
 

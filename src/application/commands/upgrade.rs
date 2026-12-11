@@ -240,13 +240,16 @@ pub async fn run(
         rows: preview_rows,
         failures: check_failures,
     } = preview_result?;
+
     for (name, error) in &check_failures {
         eprintln!("Failed to check {name}: {error}");
     }
+
     if preview_rows.is_empty() {
         if !check_failures.is_empty() {
             anyhow::bail!("{} update check(s) failed", check_failures.len());
         }
+
         println!("No upgrades available.");
         return Ok(());
     }
@@ -424,6 +427,7 @@ pub async fn run(
             check_failures.len()
         );
     }
+
     if failed > 0 {
         anyhow::bail!("{failed} package upgrade(s) failed");
     }

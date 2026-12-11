@@ -86,6 +86,7 @@ impl<'a> BuildOperation<'a> {
         if !input.dry_run && self.package_database.package_exists(&package_id)? {
             bail!("Package '{}' already exists", package_id);
         }
+
         let build_name = resolved_repo_slug
             .rsplit('/')
             .next()

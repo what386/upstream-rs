@@ -50,6 +50,7 @@ pub(super) fn checksum_assets<'r>(
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or(asset_name);
+
     let find = |filename: &str| {
         release.assets.iter().find(|asset| {
             Path::new(&asset.name)
@@ -57,6 +58,7 @@ pub(super) fn checksum_assets<'r>(
                 .is_some_and(|name| name.eq_ignore_ascii_case(filename))
         })
     };
+
     let mut candidates = Vec::new();
     for suffix in SIDECAR_SUFFIXES {
         let filename = format!("{basename}{suffix}");
@@ -64,11 +66,13 @@ pub(super) fn checksum_assets<'r>(
             candidates.push((asset, true));
         }
     }
+
     for name in COMMON_CHECKSUM_NAMES {
         if let Some(asset) = find(name) {
             candidates.push((asset, false));
         }
     }
+
     for asset in &release.assets {
         let name = asset.name.to_ascii_lowercase();
         if name.contains("checksums")
@@ -81,6 +85,7 @@ pub(super) fn checksum_assets<'r>(
             candidates.push((asset, false));
         }
     }
+
     candidates
 }
 

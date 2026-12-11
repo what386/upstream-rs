@@ -12,12 +12,14 @@ pub(super) fn load_executables(conn: &Connection, package: &mut Package) -> Resu
              WHERE package_id = ?1 ORDER BY position NULLS LAST, name",
         )
         .with_context(|| format!("Failed to prepare executable query for '{}'", package.id))?;
+
     let rows = statement
         .query_map([&package.id], |row| {
             let executable = PackageExecutable {
                 path: PathBuf::from(row.get::<_, String>(0)?),
                 name: row.get(1)?,
             };
+
             Ok((executable, row.get::<_, bool>(2)?))
         })
         .with_context(|| format!("Failed to load executables for '{}'", package.id))?;
@@ -29,6 +31,7 @@ pub(super) fn load_executables(conn: &Connection, package: &mut Package) -> Resu
         executables.push(executable);
         legacy_order |= is_legacy;
     }
+
     package.executables = executables;
     package.executable_order_is_legacy = legacy_order;
     Ok(())

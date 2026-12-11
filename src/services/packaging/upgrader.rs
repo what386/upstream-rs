@@ -779,6 +779,7 @@ mod tests {
         ] {
             recovery_guard.record_activated_path(path.clone());
         }
+
         fs::write(&completion_path, b"new completion").expect("write new completion");
         fs::write(&nushell_path, b"new Nushell completion").unwrap();
         fs::write(&desktop_path, b"new desktop").expect("write new desktop");

@@ -74,6 +74,7 @@ impl<'a> TrustVerifier<'a> {
             .provider_manager
             .download_asset(asset, provider, cache, &mut no_download_progress)
             .await?;
+
         self.verify_file(
             &path,
             release,

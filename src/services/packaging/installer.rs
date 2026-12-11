@@ -678,6 +678,7 @@ impl<'a> PackageInstaller<'a> {
                                     PackageProgressEvent::Phase(PackagePhase::ExtractingPackage)
                                 );
                             }
+
                             progress!(
                                 progress_callback,
                                 PackageProgressEvent::Extraction { extracted, total }

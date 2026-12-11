@@ -35,9 +35,11 @@ pub fn parse_sections(markdown: &str) -> Vec<MarkdownSection> {
                     _ => {}
                 }
             }
+
             if open_fence.is_some() {
                 return None;
             }
+
             parse_heading(line).map(|(level, text)| Heading {
                 level,
                 text,
@@ -69,10 +71,12 @@ fn fence_marker(line: &str) -> Option<(char, usize, &str)> {
     if line.len() - trimmed.len() > 3 {
         return None;
     }
+
     let marker = trimmed.chars().next()?;
     if !matches!(marker, '`' | '~') {
         return None;
     }
+
     let rest = trimmed.trim_start_matches(marker);
     let length = trimmed.len() - rest.len();
     (length >= 3).then_some((marker, length, rest))
@@ -147,6 +151,7 @@ install notes
 ## Still code
 ~~~~
 "#;
+
         let markdown = format!("# Usage\n{body}\n## Install\nInstall notes\n");
         let sections = parse_sections(&markdown);
 
@@ -155,6 +160,7 @@ install notes
             sections[0].body,
             format!("{body}\n## Install\nInstall notes").trim()
         );
+
         assert_eq!(sections[1].heading, "Install");
     }
 

@@ -72,6 +72,7 @@ fn update_cache_write_failure_is_logged_without_failing_check() {
         serde_json::from_slice::<Value>(&result.stdout).unwrap(),
         serde_json::json!([])
     );
+
     assert!(stderr.contains("could not save update cache"), "{stderr}");
 
     let events = home.events();
@@ -79,6 +80,7 @@ fn update_cache_write_failure_is_logged_without_failing_check() {
         .iter()
         .filter(|event| event["fields"]["message"] == "Could not save update cache")
         .collect();
+
     assert_eq!(warnings.len(), 1, "{events:?}");
     assert_eq!(warnings[0]["level"], "WARN");
     assert!(
@@ -99,12 +101,14 @@ fn invalid_utf8_argument_exits_with_a_cli_error() {
         .arg(OsString::from_vec(vec![0xff]))
         .output()
         .unwrap();
+
     assert_eq!(result.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(
         stderr.contains("Invalid UTF-8 in command-line argument"),
         "{stderr}"
     );
+
     assert!(!stderr.contains("panicked"), "{stderr}");
 }
 
@@ -223,6 +227,7 @@ fn tab_completion_leaves_an_old_package_database_for_normal_startup_to_migrate()
             .query_row("PRAGMA user_version", [], |row| row.get::<_, u32>(0))
             .unwrap()
     };
+
     assert_eq!(version(), 14);
 
     assert!(home.run(&["list", "--json"], None).status.success());
@@ -293,6 +298,7 @@ fn config_reset_recovers_from_invalid_toml() {
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
+
     assert!(home.run(&["list", "--json"], None).status.success());
 }
 
@@ -305,6 +311,7 @@ fn read_only_commands_and_config_edit_work_while_locked() {
         .write(true)
         .open(home.0.join(".upstream/state/lock"))
         .unwrap();
+
     lock.try_lock().unwrap();
     assert!(home.run(&["list", "--json"], None).status.success());
 
@@ -324,10 +331,12 @@ fn read_only_commands_and_config_edit_work_while_locked() {
         .args(["--no-pager", "config", "edit"])
         .output()
         .unwrap();
+
     assert!(
         result.status.success(),
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
+
     assert!(home.run(&["list", "--json"], None).status.success());
 }

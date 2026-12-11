@@ -54,9 +54,11 @@ fn command_name_score(path: &Path, preferred_name: &str) -> u8 {
     let Some(filename) = path.file_name().and_then(|name| name.to_str()) else {
         return 0;
     };
+
     if preferred_name.is_empty() {
         return 0;
     }
+
     let filename = filename.to_ascii_lowercase();
     let preferred = preferred_name.to_ascii_lowercase();
     let filename = filename.strip_suffix(".exe").unwrap_or(&filename);
@@ -70,11 +72,13 @@ fn command_name_score(path: &Path, preferred_name: &str) -> u8 {
     if filename == preferred {
         return 6;
     }
+
     let filename = filename.strip_suffix("-cli").unwrap_or(&filename);
     let preferred = preferred.strip_suffix("-cli").unwrap_or(&preferred);
     if !preferred.is_empty() && filename == preferred {
         return 3;
     }
+
     0
 }
 
@@ -88,6 +92,7 @@ pub(crate) fn prefer_previous_executable(
     let Some(previous) = previous else {
         return;
     };
+
     let original = root.join(previous);
     let index = paths.iter().position(|path| *path == original).or_else(|| {
         let mut matches = paths
@@ -95,9 +100,11 @@ pub(crate) fn prefer_previous_executable(
             .enumerate()
             .filter(|(_, path)| path.file_name() == previous.file_name())
             .map(|(index, _)| index);
+
         let index = matches.next()?;
         matches.next().is_none().then_some(index)
     });
+
     if let Some(index) = index {
         paths[..=index].rotate_right(1);
     }
@@ -439,6 +446,7 @@ mod tests {
             "Tool-Cli.EXE",
         ]
         .map(PathBuf::from);
+
         super::rank_executables(&mut paths, "tool-cli");
         assert_eq!(
             paths,

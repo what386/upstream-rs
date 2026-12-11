@@ -200,6 +200,7 @@ impl<'a> UnitManager<'a> {
                     target.display()
                 );
             }
+
             if let Some(existing) = vendor_unit_conflict(&name, vendor_dirs)? {
                 bail!(
                     "User unit '{}' would shadow '{}'",
@@ -232,12 +233,14 @@ impl<'a> UnitManager<'a> {
                         "User unit '{}' changed ownership",
                         target.display()
                     );
+
                     crate::utils::filesystem::atomic_ops::write_atomic(
                         &target,
                         content.as_bytes(),
                     )?;
                     continue;
                 }
+
                 let mut file = fs::OpenOptions::new()
                     .write(true)
                     .create_new(true)
@@ -462,6 +465,7 @@ fn vendor_user_unit_dirs() -> Vec<PathBuf> {
     let data_dirs = std::env::var_os("XDG_DATA_DIRS")
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+
     std::env::split_paths(&data_dirs)
         .filter(|path| path.is_absolute())
         .map(|path| path.join("systemd/user"))
@@ -482,6 +486,7 @@ fn vendor_unit_conflict(name: &str, directories: &[PathBuf]) -> Result<Option<Pa
         let (instance, suffix) = tail.rsplit_once('.')?;
         (!instance.is_empty()).then(|| format!("{prefix}@.{suffix}"))
     });
+
     for dir in directories {
         for candidate in std::iter::once(name).chain(template.as_deref()) {
             let path = dir.join(candidate);
@@ -490,6 +495,7 @@ fn vendor_unit_conflict(name: &str, directories: &[PathBuf]) -> Result<Option<Pa
             }
         }
     }
+
     Ok(None)
 }
 
@@ -499,6 +505,7 @@ fn is_owned_unit(path: &Path, id: &str) -> Result<bool> {
     if !fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file()) {
         return Ok(false);
     }
+
     let file = match fs::File::open(path) {
         Ok(file) => file,
         Err(error)
@@ -511,6 +518,7 @@ fn is_owned_unit(path: &Path, id: &str) -> Result<bool> {
         }
         Err(error) => return Err(error.into()),
     };
+
     let mut first = String::new();
     match BufReader::new(file).read_line(&mut first) {
         Ok(_) => Ok(first.trim_end_matches(['\r', '\n']) == owner_marker(id)),
@@ -518,6 +526,7 @@ fn is_owned_unit(path: &Path, id: &str) -> Result<bool> {
         Err(error) => Err(error.into()),
     }
 }
+
 pub(crate) fn unit_filename(path: &Path) -> bool {
     matches!(
         path.extension().and_then(|s| s.to_str()),
@@ -1041,6 +1050,7 @@ mod tests {
             let error = manager
                 .install_units(&package, &stage, &vendor_dirs)
                 .unwrap_err();
+
             let vendor_path = vendor_dirs[0].join(vendor);
             assert!(
                 error
@@ -1048,6 +1058,7 @@ mod tests {
                     .contains(&format!("would shadow '{}'", vendor_path.display())),
                 "{error}"
             );
+
             assert!(!paths.integration.user_units_dir.exists());
             assert!(!manager.package_dir(&package.id).exists());
             assert_eq!(fs::read_to_string(vendor_path).unwrap(), SERVICE);
@@ -1074,12 +1085,14 @@ mod tests {
             manager.installed_paths(&package.id).unwrap(),
             std::slice::from_ref(&target)
         );
+
         manager.install(&package, &stage).unwrap();
         assert!(
             !fs::read_to_string(&target)
                 .unwrap()
                 .contains("old contents")
         );
+
         assert!(manager.remove(&package.id).unwrap());
         assert!(!target.exists());
         fs::remove_dir_all(root).unwrap();

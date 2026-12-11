@@ -36,6 +36,7 @@ impl LockStorage {
             .truncate(false)
             .open(lock_path)
             .with_context(|| format!("Failed to open lock '{}'", lock_path.display()))?;
+
         // A separate file lets waiters read the owner on Windows while the lock is held.
         let owner_path = lock_path.with_extension("owner");
         let started = Instant::now();
@@ -54,12 +55,15 @@ impl LockStorage {
                     if started.elapsed() >= limit || !announced {
                         let holder = fs::read_to_string(&owner_path)
                             .unwrap_or_else(|_| "another Upstream process".to_string());
+
                         if started.elapsed() >= limit {
                             bail!("Timed out waiting for the Upstream lock held by {holder}");
                         }
+
                         eprintln!("Waiting for the Upstream lock held by {holder}...");
                         announced = true;
                     }
+
                     thread::sleep(LOCK_POLL_INTERVAL.min(limit.saturating_sub(started.elapsed())));
                 }
                 Err(TryLockError::Error(error)) => {
@@ -88,11 +92,13 @@ mod tests {
         let guard = LockStorage::acquire_at(&path, "install", Duration::ZERO).unwrap();
         let error =
             LockStorage::acquire_at(&path, "upgrade", Duration::from_millis(20)).unwrap_err();
+
         assert!(
             error
                 .to_string()
                 .contains(&format!("install (PID {})", process::id()))
         );
+
         drop(guard);
         assert!(!path.with_extension("owner").exists());
         assert!(path.exists());
@@ -109,6 +115,7 @@ mod tests {
             thread::sleep(Duration::from_millis(20));
             drop(guard);
         });
+
         drop(LockStorage::acquire_at(&path, "second", Duration::from_secs(2)).unwrap());
         release.join().unwrap();
         fs::remove_dir_all(root).unwrap();

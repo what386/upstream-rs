@@ -261,6 +261,7 @@ impl<'a> UpgradeOperation<'a> {
         let package_count = packages.len();
         let mut rows_by_index: Vec<Option<UpgradePreviewRow>> =
             (0..package_count).map(|_| None).collect();
+
         let mut failures = Vec::new();
 
         let mut package_iter = packages.into_iter().enumerate();

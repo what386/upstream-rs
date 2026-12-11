@@ -39,6 +39,7 @@ impl GithubClient {
             .unwrap_or("https://api.github.com")
             .trim_end_matches('/')
             .to_owned();
+
         let mut headers = header::HeaderMap::new();
         // Request binary asset content; metadata requests override Accept.
         headers.insert(
@@ -63,6 +64,7 @@ impl GithubClient {
         } else {
             None
         };
+
         let client = ForgeClient::new(&base, headers, credential)?;
 
         Ok(Self {

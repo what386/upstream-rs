@@ -37,12 +37,14 @@ impl LinuxDesktopHandler {
         if let Some(path) = &self.staged_resources {
             return Ok(path.clone());
         }
+
         let resources = AppImageResources {
             executable_name,
             icon: true,
             completions: false,
             units: false,
         };
+
         AppImageExtractor::extract_to(
             appimage,
             &self.extractor.integration_root(),
@@ -71,6 +73,7 @@ impl LinuxDesktopHandler {
         } else {
             path
         };
+
         IconManager::new(paths)
             .add_icon_to(
                 package.primary_executable_name(),

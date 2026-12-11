@@ -77,6 +77,7 @@ impl<'a> AssetSelector<'a> {
         {
             return Ok(payload);
         }
+
         Ok(asset.clone())
     }
 
@@ -92,6 +93,7 @@ impl<'a> AssetSelector<'a> {
         if package.exclude_pattern.match_ratio(&descriptor.name) > 0.0 {
             return Ok(None);
         }
+
         if let Some(cb) = message_callback.as_mut() {
             cb(&format!(
                 "Inspecting DotSlash descriptor '{}'",
@@ -123,6 +125,7 @@ impl<'a> AssetSelector<'a> {
         let Ok(selected) = dotslash_parser::select_asset(&contents) else {
             return Ok(None);
         };
+
         if package.exclude_pattern.match_ratio(&selected.filename) > 0.0 {
             return Ok(None);
         }
@@ -140,12 +143,14 @@ impl<'a> AssetSelector<'a> {
             "blake3" => DotSlashHash::Blake3,
             hash => bail!("Unsupported DotSlash hash algorithm '{hash}'"),
         };
+
         ensure!(
             selected.digest.len() == 64
                 && selected.digest.bytes().all(|byte| byte.is_ascii_hexdigit()),
             "Invalid DotSlash digest for '{}'",
             selected.filename
         );
+
         let mut asset = Asset::with_filetype(
             selected.url,
             descriptor.id,
@@ -154,6 +159,7 @@ impl<'a> AssetSelector<'a> {
             descriptor.created_at,
             selected.filetype,
         );
+
         asset.dotslash_checksum = Some(DotSlashChecksum {
             hash,
             digest: selected.digest,

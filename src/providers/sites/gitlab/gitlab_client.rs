@@ -73,6 +73,7 @@ impl GitlabClient {
         } else {
             None
         };
+
         let client = ForgeClient::new(&base, headers, credential)?;
 
         Ok(Self {

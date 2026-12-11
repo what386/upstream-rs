@@ -60,10 +60,12 @@ impl PackageDatabase {
         if !self.database_file.is_file() {
             return Ok(Vec::new());
         }
+
         let connection = PackageConnection::open_read_only(&self.database_file)?;
         if connection.schema_version()? != super::PACKAGE_DB_SCHEMA_VERSION {
             return Ok(Vec::new());
         }
+
         connection.list_packages()
     }
 

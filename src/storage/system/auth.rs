@@ -33,6 +33,7 @@ impl AuthStorage {
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(err) => return Err(err).context("Failed to load auth file"),
         };
+
         self.auth = toml::from_str(&toml_str)
             .map_err(|_| anyhow!("Tried to parse an invalid auth file"))?;
         Ok(())
@@ -88,11 +89,13 @@ impl AuthStorage {
         let auth = root
             .try_into()
             .map_err(|_| anyhow!("Invalid value for auth key '{}'", key_path))?;
+
         let previous = std::mem::replace(&mut self.auth, auth);
         if let Err(error) = self.save_auth() {
             self.auth = previous;
             return Err(error.context("Failed to save auth"));
         }
+
         Ok(())
     }
 

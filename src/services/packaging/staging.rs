@@ -106,6 +106,7 @@ impl InstallWorkspace {
                         .all(|part| matches!(part, std::path::Component::Normal(_))))
                 .then(|| relative.to_path_buf())
             };
+
             self.previous_executables = package
                 .executables
                 .iter()

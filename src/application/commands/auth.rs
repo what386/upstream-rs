@@ -24,6 +24,7 @@ pub fn run_set(set_keys: Vec<String>, paths: &UpstreamPaths) -> Result<()> {
         for (key, err) in &results.failures {
             output::status_line(Status::Fail, key, err);
         }
+
         if !results.failures.is_empty() {
             return Err(anyhow!(
                 "{} auth assignment(s) failed",

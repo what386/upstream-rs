@@ -101,11 +101,13 @@ impl<'a> SignatureVerifier<'a> {
                 || (!name.ends_with(".cosign.sig")
                     && (signature_contents.starts_with("untrusted comment:")
                         || minisign_verify::Signature::decode(&signature_contents).is_ok()));
+
             let has_keys = if minisign {
                 !trusted_keys.minisign_public_keys.is_empty()
             } else {
                 !trusted_keys.cosign_public_keys.is_empty()
             };
+
             if !has_keys {
                 continue;
             }
@@ -130,6 +132,7 @@ impl<'a> SignatureVerifier<'a> {
                     if target.is_manifest {
                         verify_signed_manifest(asset_path, target_bytes).await?;
                     }
+
                     return Ok(SignatureVerificationStatus::Verified {
                         scheme,
                         key_id,
@@ -421,6 +424,7 @@ mod tests {
                 ..
             } if id == "k-good"
         ));
+
         assert!(matches!(
             verify_minisign_signature(b"modified payload", &signature, &keys),
             SignatureVerificationStatus::InvalidSignature

@@ -145,6 +145,7 @@ where
         &workspace.previous_executables,
         workspace.executable_selector,
     )?;
+
     executable_candidates::prefer_previous_executable(
         &mut executable_paths,
         &out_path,
@@ -381,12 +382,14 @@ where
             package.match_pattern.as_slice(),
         )
         .to_lowercase();
+
         let resources = crate::services::integration::AppImageResources {
             executable_name: &executable_name,
             icon: add_entry,
             completions: workspace.integration.shell_completions,
             units: workspace.integration.systemd_units,
         };
+
         match crate::services::artifact::AppImageExtractor::extract_to(
             &out_path,
             &workspace.appimage_resources_dir(),
@@ -402,6 +405,7 @@ where
                     "{}",
                     style(format!("AppImage integration scan skipped: {err}")).yellow()
                 );
+
                 None
             }
         }
@@ -875,6 +879,7 @@ mod tests {
             .unwrap();
             zip.write_all(b"#!/bin/sh\n").unwrap();
         }
+
         zip.finish().unwrap();
 
         let mut previous = package();
@@ -890,6 +895,7 @@ mod tests {
             let workspace = InstallWorkspace::new(&paths, &previous.id)
                 .unwrap()
                 .reuse_executables_from(previous);
+
             let mut replacement = previous.clone();
             replacement.install_path = None;
             replacement.executables.clear();
@@ -903,6 +909,7 @@ mod tests {
             )
             .unwrap()
         };
+
         let upgraded = prepare(&previous);
         assert_eq!(upgraded.primary_executable_name(), "driver");
         assert_eq!(upgraded.executables.len(), 3);
@@ -911,6 +918,7 @@ mod tests {
             .iter()
             .find(|executable| executable.name == "driver")
             .unwrap();
+
         assert_eq!(driver.path.file_name().unwrap(), "driver");
         assert_eq!(
             DesktopEntry::from_package(&upgraded).exec,

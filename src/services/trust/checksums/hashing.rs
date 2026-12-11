@@ -30,6 +30,7 @@ pub(crate) async fn verify_downloaded_asset(asset: &Asset, path: &Path) -> Resul
     if let Some(expected) = &asset.expected_sha256 {
         verify_expected_sha256(path, expected)?;
     }
+
     if let Some(expected) = &asset.dotslash_checksum {
         let actual_size = fs::metadata(path)?.len();
         anyhow::ensure!(
@@ -38,6 +39,7 @@ pub(crate) async fn verify_downloaded_asset(asset: &Asset, path: &Path) -> Resul
             asset.name,
             asset.size
         );
+
         let entry = ChecksumEntry {
             algo: match expected.hash {
                 DotSlashHash::Sha256 => HashAlgo::Sha256,
@@ -46,12 +48,14 @@ pub(crate) async fn verify_downloaded_asset(asset: &Asset, path: &Path) -> Resul
             filename: asset.name.clone(),
             digest: expected.digest.clone(),
         };
+
         anyhow::ensure!(
             verify_checksum_async(path, &entry, &mut None::<fn(u64, u64)>).await?,
             "DotSlash digest mismatch for '{}'",
             asset.name
         );
     }
+
     Ok(())
 }
 
@@ -144,10 +148,12 @@ where
             if n == 0 {
                 break;
             }
+
             checked += n as u64;
             progress(checked, total);
             update(&buffer[..n]);
         }
+
         Ok(())
     };
 

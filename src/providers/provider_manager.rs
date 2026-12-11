@@ -261,6 +261,7 @@ impl ProviderManager {
                             "Could not determine whether {url} changed. No comparable ETag, Last-Modified, or filename version. Assuming no update."
                         ))
                     );
+
                     Ok(None)
                 }
             };

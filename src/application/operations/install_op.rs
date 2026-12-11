@@ -196,6 +196,7 @@ impl<'a> InstallOperation<'a> {
             .asset_selector()
             .resolve_selected_asset(&request.package, request.asset, message_callback.as_mut())
             .await?;
+
         let plan = self
             .installer
             .plan_install(InstallRequest {

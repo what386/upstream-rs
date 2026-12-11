@@ -93,6 +93,7 @@ where
     } else {
         None
     };
+
     let (client, url) = if let (Some(client), Some(url)) = (anonymous, redirect_url.as_ref()) {
         response = request_download(client, url.as_str()).await?;
         (client, url.as_str())

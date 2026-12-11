@@ -40,6 +40,7 @@ mod tests {
     use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
     use p256::ecdsa::{DerSignature, SigningKey, signature::Signer};
     use p256::pkcs8::{EncodePublicKey, LineEnding};
+
     #[test]
     fn verify_cosign_signature_verifies_blob_bytes_with_pem_key() {
         let bytes = b"payload bytes";
@@ -57,6 +58,7 @@ mod tests {
             id: Some("fixture".to_string()),
             key: public_key,
         }];
+
         let status = verify_cosign_signature(bytes, &signature, &keys);
 
         assert!(matches!(
@@ -67,6 +69,7 @@ mod tests {
                 ..
             } if id == "fixture"
         ));
+
         assert!(matches!(
             verify_cosign_signature(b"modified payload", &signature, &keys),
             SignatureVerificationStatus::InvalidSignature

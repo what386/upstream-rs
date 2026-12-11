@@ -49,6 +49,7 @@ impl ForgeClient {
                     attempt.follow()
                 }
             });
+
             Client::builder()
                 .default_headers(headers)
                 .redirect(redirect)
@@ -81,12 +82,14 @@ impl ForgeClient {
         let api_url = asset.api_download_url.as_deref();
         let url = Url::parse(api_url.unwrap_or(&asset.download_url))
             .map_err(|_| anyhow::anyhow!("Invalid asset download URL"))?;
+
         let (client, redirect_client) =
             if api_url.is_some() && self.base_url.origin() == url.origin() {
                 (&self.api, Some(&self.anonymous))
             } else {
                 (&self.anonymous, None)
             };
+
         download_handler::download_file_with_redirect(
             client,
             redirect_client,
@@ -111,6 +114,7 @@ mod tests {
             default_origin_token(token, "https://gitlab.com:443/", default).unwrap(),
             token
         );
+
         for base in [
             "http://gitlab.com",
             "https://gitlab.com:8443",
@@ -143,11 +147,14 @@ mod tests {
                     if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
                         break;
                     }
+
                     request.push_str(&line);
                 }
+
                 stream.write_all(response.as_bytes()).unwrap();
                 request.to_ascii_lowercase()
             });
+
             (origin, thread)
         }
 
@@ -156,9 +163,11 @@ mod tests {
                 "HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nfixture"
                     .to_owned(),
             );
+
             let (origin, forge) = server(format!(
                 "HTTP/1.1 302 Found\r\nLocation: {external}/file\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
             ));
+
             let client = ForgeClient::new(
                 &origin,
                 header::HeaderMap::new(),
@@ -168,6 +177,7 @@ mod tests {
                 )),
             )
             .unwrap();
+
             let mut asset = Asset::new(
                 format!("{origin}/file"),
                 0,
@@ -175,9 +185,11 @@ mod tests {
                 7,
                 jiff::Timestamp::MIN,
             );
+
             if use_credentials {
                 asset = asset.with_authenticated_download();
             }
+
             let file = crate::utils::test_support::temp_root("upstream-test", "forge-download");
             tokio::time::timeout(
                 Duration::from_secs(10),
@@ -191,6 +203,7 @@ mod tests {
                 forge.join().unwrap().contains("private-token: test-token"),
                 use_credentials,
             );
+
             assert!(!recipient.join().unwrap().contains("private-token:"));
             assert_eq!(std::fs::read(&file).unwrap(), b"fixture");
             std::fs::remove_file(file).unwrap();

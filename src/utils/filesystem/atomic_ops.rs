@@ -45,6 +45,7 @@ fn write_atomic_with_permissions(path: &Path, bytes: &[u8], unix_mode: Option<u3
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(mode);
     }
+
     #[cfg(not(unix))]
     let _ = unix_mode;
 

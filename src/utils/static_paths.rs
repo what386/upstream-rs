@@ -171,16 +171,19 @@ impl IntegrationPaths {
         let xdg_data_home = std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
             .filter(|path| path.is_absolute());
+
         #[cfg(target_os = "macos")]
         {
             // These shells use XDG locations even though dirs follows macOS conventions.
             let bash_data = xdg_data_home
                 .clone()
                 .unwrap_or_else(|| dirs.user_dir.join(".local/share"));
+
             let fish_config = std::env::var_os("XDG_CONFIG_HOME")
                 .map(PathBuf::from)
                 .filter(|path| path.is_absolute())
                 .unwrap_or_else(|| dirs.user_dir.join(".config"));
+
             paths.bash_completions_dir = bash_data.join("bash-completion/completions");
             paths.fish_completions_dir = fish_config.join("fish/completions");
         }

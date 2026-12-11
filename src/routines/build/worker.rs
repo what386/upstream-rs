@@ -120,6 +120,7 @@ impl<'a> BuildWorker<'a> {
         let build_script_callback = line_callback
             .as_mut()
             .map(|callback| callback as &mut dyn FnMut(&str));
+
         scripts::run_build_script(
             request.script_action,
             &source.workspace_path,

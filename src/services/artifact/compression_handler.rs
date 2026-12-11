@@ -65,6 +65,7 @@ pub fn decompress_with_progress(
         ]
         .iter()
         .any(|suffix| name.ends_with(suffix));
+
     if is_tar {
         // A fresh directory prevents existing files or links from redirecting writes.
         std::fs::create_dir(&extract_dir)?;
@@ -100,6 +101,7 @@ pub fn decompress_with_progress(
     if is_tar && result.is_err() {
         let _ = std::fs::remove_dir_all(&extract_dir);
     }
+
     let root = finish_extraction(&extract_dir, result)?;
     tracing::debug!(root = %root.display(), elapsed_ms = started.elapsed().as_millis() as u64, "Archive extracted");
     Ok(root)
@@ -155,6 +157,7 @@ pub(super) fn reject_symlink_components(root: &Path, path: &Path) -> Result<()> 
             Err(error) => return Err(error.into()),
         }
     }
+
     Ok(())
 }
 
@@ -172,6 +175,7 @@ fn validate_tar_symlinks(root: &Path) -> Result<()> {
             .parent()
             .ok_or_else(|| anyhow!("Archive link has no parent"))?
             .to_path_buf();
+
         let mut components = target.components().peekable();
         while let Some(component) = components.next() {
             match component {
@@ -200,6 +204,7 @@ fn validate_tar_symlinks(root: &Path) -> Result<()> {
             }
         }
     }
+
     Ok(())
 }
 
@@ -506,6 +511,7 @@ fn common_root(paths: &[PathBuf], extract_dir: &Path) -> Result<PathBuf> {
                     return Ok(extract_dir.to_path_buf());
                 }
             }
+
             for entry in entries {
                 cancellation::check()?;
                 let dest = extract_dir.join(entry.file_name());
@@ -571,10 +577,12 @@ mod tests {
             fs::create_dir_all(&root).expect("create root");
             let extracted = decompress(&input, &output)
                 .unwrap_or_else(|error| panic!("decompress .{extension}: {error}"));
+
             assert_eq!(
                 fs::read(extracted).expect("read output"),
                 format!("hello-{extension}").as_bytes()
             );
+
             cleanup(&root).expect("cleanup");
         }
     }
@@ -649,6 +657,7 @@ mod tests {
                 .unwrap();
             archive.write_all(contents).unwrap();
         }
+
         archive.finish().unwrap();
 
         let extracted = decompress(&input, &root.join("out")).unwrap();
@@ -657,6 +666,7 @@ mod tests {
             fs::read(extracted.join("tool/LICENSE")).unwrap(),
             b"license"
         );
+
         assert!(!extracted.join("LICENSE").exists());
         cleanup(&root).unwrap();
     }
@@ -941,6 +951,7 @@ mod tests {
                 .append_data(&mut file, path, &b"test"[..])
                 .expect("append file");
         }
+
         archive.finish().expect("finish archive");
 
         let error = decompress(&archive_path, &output).expect_err("reject write through link");

@@ -77,6 +77,7 @@ impl<'a> IconManager<'a> {
         if let Some(extension) = icon_path.extension() {
             output_path.set_extension(extension);
         }
+
         fs::copy(icon_path, &output_path)?;
         Ok(output_path)
     }
@@ -522,14 +523,17 @@ mod tests {
             fs::write(&source, contents).unwrap();
             manager.copy_icon_to_output(&source, &output, name).unwrap();
         }
+
         assert_eq!(
             fs::read_to_string(output.join("first.png")).unwrap(),
             "first icon"
         );
+
         assert_eq!(
             fs::read_to_string(output.join("second.png")).unwrap(),
             "second icon"
         );
+
         fs::remove_dir_all(root).unwrap();
     }
 

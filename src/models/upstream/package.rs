@@ -148,6 +148,7 @@ impl Package {
                         | "edge"
                         | "snapshot"
                 );
+
             return rolling
                 && release.version.is_unknown()
                 && release.published_at > self.release_published_at.unwrap_or(self.last_upgraded);
@@ -168,6 +169,7 @@ impl Package {
                             (tag.0, tag.1, tag.2) == (stored.0, stored.1, stored.2)
                         })
             });
+
         match release
             .version
             .partial_cmp(recorded_tag_version.as_ref().unwrap_or(&self.version))
@@ -204,6 +206,7 @@ impl Package {
         if self.provider.is_http_download() {
             return None;
         }
+
         self.release_tag
             .clone()
             .or_else(|| self.version_tag_from_template())
@@ -227,6 +230,7 @@ impl Package {
             .release_tag
             .as_deref()
             .and_then(|tag| tag.strip_prefix(HTTP_RELEASE_TAG_PREFIX));
+
         // Older HTTP packages encoded a modification date as year.day-of-year.second-of-day.
         let legacy_timestamp = installed_etag.is_none()
             && self.version.full_semver().is_none()
@@ -236,6 +240,7 @@ impl Package {
                 .is_some_and(|(year, day, seconds, _)| {
                     year >= 1970 && (1..=366).contains(&day) && seconds < 86_400
                 });
+
         let version_order = if !legacy_timestamp && !self.version.is_unknown() {
             Version::from_filename(&asset.name)
                 .ok()
@@ -243,6 +248,7 @@ impl Package {
         } else {
             None
         };
+
         match version_order {
             Some(std::cmp::Ordering::Greater) => return Some(true),
             Some(std::cmp::Ordering::Less) => return Some(false),

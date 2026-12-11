@@ -405,6 +405,7 @@ pub(in crate::routines::doctor) fn check_installed_packages(
                         } else {
                             symlink_manager.create_link(path, &executable.name)
                         };
+
                         if let Err(err) = result {
                             report.line(
                                 Level::Warn,

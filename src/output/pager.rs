@@ -425,6 +425,7 @@ fn horizontal_window(value: &str, mut left: usize, cols: usize) -> String {
             window.push_str(part);
             continue;
         }
+
         for (index, ch) in part.char_indices() {
             let width = measure_text_width(ch.encode_utf8(&mut [0; 4]));
             if width > left {
@@ -442,6 +443,7 @@ fn horizontal_window(value: &str, mut left: usize, cols: usize) -> String {
             }
         }
     }
+
     truncate_width(&window, cols)
 }
 
@@ -569,6 +571,7 @@ mod tests {
             horizontal_window(line, 2, 2),
             "\x1b[38;5;214m\x1b]8;;https://example.test\x1b\\cd\x1b]8;;\x1b\\\x1b[0m"
         );
+
         assert_eq!(horizontal_window("a界bc", 2, 2), " b");
     }
 

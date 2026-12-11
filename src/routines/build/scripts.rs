@@ -151,6 +151,7 @@ pub fn run_build_script(
     ))? {
         return Ok(());
     }
+
     validate_script(&path)?;
     crate::application::cancellation::check()?;
 

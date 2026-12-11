@@ -221,6 +221,7 @@ impl<'a> CompletionManager<'a> {
                 .download_verified_asset(asset, release, provider, cache_dir)
                 .await
                 .with_context(|| format!("Failed to prepare completion asset '{}'", asset.name))?;
+
             verified.push((asset, candidate, downloaded_path));
         }
 
@@ -228,6 +229,7 @@ impl<'a> CompletionManager<'a> {
         if installed > 0 {
             self.remove_installed_completion_files(executable_name)?;
         }
+
         for (asset, candidate, downloaded_path) in verified {
             self.install_completion(executable_name, candidate.shell, &downloaded_path)
                 .with_context(|| {

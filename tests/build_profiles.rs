@@ -85,12 +85,14 @@ fn build_fixture<P: BuildProfileHandler>(
         "missing artifact at {}",
         artifact.display()
     );
+
     (artifact.clone(), cleanup)
 }
 
 fn assert_dotnet_launches(fixture: &str) {
     let (artifact, _cleanup) =
         build_fixture(DotnetProfile, fixture, "friendly-dotnet", "dotnet-fixture");
+
     let isolated = artifact.parent().unwrap().join("isolated");
     fs::create_dir(&isolated).unwrap();
     let installed = isolated.join("dotnet-fixture");
@@ -100,11 +102,13 @@ fn assert_dotnet_launches(fixture: &str) {
         .env("DOTNET_BUNDLE_EXTRACT_BASE_DIR", isolated.join("cache"))
         .output()
         .expect("run standalone .NET artifact");
+
     assert!(
         result.status.success(),
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
+
     assert_eq!(
         String::from_utf8_lossy(&result.stdout).trim(),
         "dotnet fixture"

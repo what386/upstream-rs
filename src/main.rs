@@ -126,6 +126,7 @@ async fn run_command(cli: Cli, paths: &UpstreamPaths) -> anyhow::Result<()> {
     ) {
         return cli.run(paths, &AppConfig::default()).await;
     }
+
     let config = ConfigStorage::new(&paths.config.config_file)?;
     cli.run(paths, config.get_config()).await
 }
@@ -138,6 +139,7 @@ fn run_startup_migrations(paths: &UpstreamPaths) -> anyhow::Result<()> {
     if ledger.manifest().is_some() {
         return Ok(());
     }
+
     let _startup_lock = LockStorage::acquire(paths, "startup migrate")?;
 
     migrate::run(paths)?;

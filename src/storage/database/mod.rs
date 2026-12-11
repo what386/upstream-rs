@@ -77,6 +77,7 @@ fn migrate_schema(conn: &Connection, mut current_version: u32) -> Result<()> {
                     tx.execute_batch(include_str!("migrations/014-to-015.sql"))
                         .context("Failed to migrate executable order from schema 14 to 15")?;
                 }
+
                 tx.commit()?;
                 break;
             }
@@ -150,6 +151,7 @@ mod tests {
             crate::models::common::enums::Provider::Github,
             None,
         );
+
         executables::load_executables(&conn, &mut package).unwrap();
         assert_eq!(package.primary_executable_name(), "ccmake");
         assert!(package.executable_order_is_legacy);

@@ -44,10 +44,12 @@ async fn signed_manifest_must_match_the_selected_asset_name_and_content() {
                 .is_err()
         );
     }
+
     fs::write(&asset, b"different contents").expect("replace test payload");
     let error = verify_signed_manifest(&asset, manifest)
         .await
         .expect_err("reject mismatch");
+
     assert!(error.to_string().contains("Checksum mismatch"));
 
     fs::remove_dir_all(root).expect("remove test directory");
@@ -324,6 +326,7 @@ fn checksum_candidates_ignore_unrelated_sidecars_and_require_names_in_manifests(
             .map(|name| Asset::new(String::new(), 0, name.into(), 0, Timestamp::now()))
             .collect(),
     );
+
     let candidates = checksum_assets(&release, "tool.tar.gz");
     assert_eq!(candidates.len(), 1);
     assert_eq!(candidates[0].0.name, "checksums-linux.txt");
@@ -366,6 +369,7 @@ async fn verifies_dotslash_size_and_digests() {
         let error = super::verify_downloaded_asset(&asset, &path)
             .await
             .unwrap_err();
+
         assert!(
             error.to_string().contains("DotSlash size mismatch"),
             "{error}"
@@ -375,10 +379,12 @@ async fn verifies_dotslash_size_and_digests() {
         let error = super::verify_downloaded_asset(&asset, &path)
             .await
             .unwrap_err();
+
         assert!(
             error.to_string().contains("DotSlash digest mismatch"),
             "{error}"
         );
     }
+
     cleanup(&root).unwrap();
 }

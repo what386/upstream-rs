@@ -53,6 +53,7 @@ impl<'a> SymlinkManager<'a> {
                 && Path::new(name).file_name() == Some(std::ffi::OsStr::new(name)),
             "Invalid runtime link name '{name}'"
         );
+
         #[cfg(windows)]
         anyhow::ensure!(
             !name.ends_with(['.', ' '])
@@ -60,6 +61,7 @@ impl<'a> SymlinkManager<'a> {
                 && !name.chars().any(char::is_control),
             "Invalid Windows runtime link name '{name}'"
         );
+
         Ok(())
     }
 
@@ -80,6 +82,7 @@ impl<'a> SymlinkManager<'a> {
             "Target file not found: {}",
             exec_path.display()
         );
+
         let paths = self.link_paths(name);
         for path in &paths {
             anyhow::ensure!(
@@ -88,6 +91,7 @@ impl<'a> SymlinkManager<'a> {
                 path.display()
             );
         }
+
         fs::create_dir_all(self.symlinks_dir).context("Failed to create runtime link directory")?;
         Self::create_symlink(exec_path, &paths[0])?;
         Ok(paths.into_iter().next().expect("primary runtime link path"))
@@ -108,6 +112,7 @@ impl<'a> SymlinkManager<'a> {
                 }
                 Err(err) => return Err(err.into()),
             };
+
             let actual = link.parent().expect("runtime link parent").join(raw);
             Ok(actual == target
                 || actual
@@ -116,6 +121,7 @@ impl<'a> SymlinkManager<'a> {
                     .zip(target.canonicalize().ok())
                     .is_some_and(|(a, b)| a == b))
         }
+
         #[cfg(windows)]
         {
             if !target.is_file()
@@ -123,6 +129,7 @@ impl<'a> SymlinkManager<'a> {
             {
                 return Ok(false);
             }
+
             Ok(same_file::is_same_file(link, target)?)
         }
     }
@@ -134,6 +141,7 @@ impl<'a> SymlinkManager<'a> {
             "Target file not found: {}",
             exec_path.display()
         );
+
         self.remove_link(name)?;
         self.create_link(exec_path, name)
     }

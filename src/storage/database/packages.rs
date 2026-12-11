@@ -46,6 +46,7 @@ impl PackageConnection {
                     path.display()
                 )
             })?;
+
         Ok(Self { conn })
     }
 
@@ -495,6 +496,7 @@ fn write_package(tx: &Transaction<'_>, package: &Package) -> Result<()> {
         .release_tag
         .clone()
         .or_else(|| package.installed_release_tag());
+
     tx.execute(
         "INSERT INTO packages (
             id,

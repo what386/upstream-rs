@@ -22,6 +22,7 @@ pub fn run() -> Result<Option<Cli>> {
                 .map_err(|_| anyhow!("Invalid UTF-8 in command-line argument"))
         })
         .collect::<Result<Vec<_>>>()?;
+
     if let Some(index) = raw_args.iter().position(|arg| arg == "__complete") {
         completion::run(&raw_args[index + 1..])?;
         return Ok(None);

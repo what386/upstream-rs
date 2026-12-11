@@ -38,6 +38,7 @@ fn zsh_fpath_line(paths: &UpstreamPaths) -> String {
         .zsh_completions_dir
         .to_string_lossy()
         .replace('\'', "'\\''");
+
     format!(
         "typeset -U fpath; fpath=('{}' \"${{fpath[@]}}\") {}",
         dir, ZSH_FPATH_MARKER
@@ -412,6 +413,7 @@ fn profile_path(paths: &UpstreamPaths, profile: &str) -> std::path::PathBuf {
     {
         return Path::new(&zdotdir).join(profile);
     }
+
     if let Ok(relative) = Path::new(profile).strip_prefix(".config") {
         paths.integration.xdg_config_dir.join(relative)
     } else {
@@ -459,10 +461,12 @@ pub fn cleanup(paths: &UpstreamPaths) -> Result<()> {
             .split_inclusive('\n')
             .filter(|line| !line.trim_end().ends_with(ZSH_FPATH_MARKER))
             .collect::<String>();
+
         if cleaned != content {
             fs::write(zshenv, cleaned)?;
         }
     }
+
     for shell in installed_shell_commands() {
         let profile = match shell.as_str() {
             "bash" | "sh" => Some(".bashrc"),
@@ -755,11 +759,13 @@ mod tests {
             }
             Err(error) => panic!("{error}"),
         };
+
         assert!(
             output.status.success(),
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
+
         cleanup(&root).unwrap();
     }
 

@@ -29,6 +29,7 @@ impl HttpAssetInfo {
                 blake3::hash(value.as_bytes())
             )
         });
+
         let mut asset = Asset::new(
             self.download_url,
             id,
@@ -36,6 +37,7 @@ impl HttpAssetInfo {
             self.size,
             self.last_modified.unwrap_or(Timestamp::MIN),
         );
+
         asset.http_etag = etag;
         asset
     }
