@@ -162,10 +162,11 @@ impl<'a> UpgradeOperation<'a> {
         &self,
         packages: Vec<crate::models::upstream::Package>,
         checking_callback: &mut dyn FnMut(&str),
-    ) -> Vec<UpdateCheckRow> {
-        self.checker
+    ) -> Result<Vec<UpdateCheckRow>> {
+        Ok(self
+            .checker
             .check_many(packages, checking_callback)
-            .await
+            .await?
             .into_iter()
             .map(|(pkg, result)| match result {
                 Ok(Some((current, latest))) => UpdateCheckRow {
@@ -202,7 +203,7 @@ impl<'a> UpgradeOperation<'a> {
                     }
                 }
             })
-            .collect()
+            .collect())
     }
 
     pub fn new(
@@ -233,6 +234,9 @@ impl<'a> UpgradeOperation<'a> {
     where
         H: FnMut(UpgradePreviewEvent),
     {
+        let cancellation = cancellation::current();
+        cancellation.check()?;
+
         if let Some(names) = names {
             let mut unique = BTreeSet::new();
             if let Some(duplicate) = names.iter().find(|name| !unique.insert(name.as_str())) {
@@ -268,6 +272,7 @@ impl<'a> UpgradeOperation<'a> {
         let mut pending = FuturesUnordered::new();
 
         for _ in 0..self.concurrency_config.check_concurrency() {
+            cancellation.check()?;
             let Some((idx, package)) = package_iter.next() else {
                 break;
             };
@@ -278,8 +283,8 @@ impl<'a> UpgradeOperation<'a> {
             pending.push(self.preview_package_at_index(idx, package, force));
         }
 
-        while let Some((idx, name, result)) = pending.next().await {
-            cancellation::check()?;
+        while let Some((idx, name, result)) = cancellation.until_cancelled(pending.next()).await? {
+            cancellation.check()?;
             match result {
                 Ok(Some(row)) => {
                     event_callback(UpgradePreviewEvent::Row(Box::new(row.clone())));
@@ -294,6 +299,7 @@ impl<'a> UpgradeOperation<'a> {
             }
 
             if let Some((next_idx, next_package)) = package_iter.next() {
+                cancellation.check()?;
                 event_callback(UpgradePreviewEvent::Checking {
                     name: next_package.id.clone(),
                 });
@@ -500,9 +506,10 @@ impl<'a> UpgradeOperation<'a> {
         package_names: Option<&[String]>,
         checking_callback: &mut dyn FnMut(&str),
     ) -> Result<Vec<UpdateCheckRow>> {
+        cancellation::check()?;
         let Some(package_names) = package_names else {
             let packages = self.package_database.list_packages()?;
-            return Ok(self.check_packages(packages, checking_callback).await);
+            return self.check_packages(packages, checking_callback).await;
         };
 
         let mut rows: Vec<Option<UpdateCheckRow>> =
@@ -512,6 +519,7 @@ impl<'a> UpgradeOperation<'a> {
         let mut selected_indices = Vec::new();
 
         for (idx, name) in package_names.iter().enumerate() {
+            cancellation::check()?;
             match self.package_database.get_package(name) {
                 Ok(Some(package)) => {
                     selected_packages.push(package);
@@ -537,7 +545,7 @@ impl<'a> UpgradeOperation<'a> {
 
         let checked_rows = self
             .check_packages(selected_packages, checking_callback)
-            .await;
+            .await?;
 
         for (row_idx, checked_row) in selected_indices.into_iter().zip(checked_rows) {
             rows[row_idx] = Some(checked_row);

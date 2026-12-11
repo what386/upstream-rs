@@ -1,4 +1,5 @@
 use crate::{
+    application::cancellation::{self, Cancellation},
     models::upstream::{Package, config::ConcurrencyConfig},
     providers::provider_manager::ProviderManager,
 };
@@ -9,7 +10,10 @@ use futures_util::{StreamExt, stream::FuturesUnordered};
 pub struct PackageChecker<'a> {
     provider_manager: &'a ProviderManager,
     concurrency_config: ConcurrencyConfig,
+    cancellation: Cancellation,
 }
+
+type CheckedPackage = (Package, Result<Option<(String, String)>>);
 
 impl<'a> PackageChecker<'a> {
     pub fn new(
@@ -19,6 +23,7 @@ impl<'a> PackageChecker<'a> {
         Self {
             provider_manager,
             concurrency_config,
+            cancellation: cancellation::current(),
         }
     }
 
@@ -82,13 +87,14 @@ impl<'a> PackageChecker<'a> {
         &self,
         packages: Vec<Package>,
         checking_callback: &mut dyn FnMut(&str),
-    ) -> Vec<(Package, Result<Option<(String, String)>>)> {
+    ) -> Result<Vec<CheckedPackage>> {
         let package_count = packages.len();
         let mut checked = Vec::with_capacity(package_count);
         let mut package_iter = packages.into_iter().enumerate();
         let mut pending = FuturesUnordered::new();
 
         for _ in 0..self.concurrency_config.check_concurrency() {
+            self.cancellation.check()?;
             let Some((idx, package)) = package_iter.next() else {
                 break;
             };
@@ -97,20 +103,23 @@ impl<'a> PackageChecker<'a> {
             pending.push(self.check_package_at_index(idx, package));
         }
 
-        while let Some((idx, package, result)) = pending.next().await {
+        while let Some((idx, package, result)) =
+            self.cancellation.until_cancelled(pending.next()).await?
+        {
             checked.push((idx, package, result));
 
             if let Some((next_idx, next_package)) = package_iter.next() {
+                self.cancellation.check()?;
                 checking_callback(&next_package.id);
                 pending.push(self.check_package_at_index(next_idx, next_package));
             }
         }
 
         checked.sort_by_key(|(idx, _, _)| *idx);
-        checked
+        Ok(checked
             .into_iter()
             .map(|(_, package, result)| (package, result))
-            .collect()
+            .collect())
     }
 
     async fn check_package_at_index(
@@ -127,6 +136,7 @@ impl<'a> PackageChecker<'a> {
 mod tests {
     use super::PackageChecker;
     use crate::{
+        application::cancellation::{Cancellation, Cancelled},
         models::{
             common::enums::{Channel, Filetype, Provider},
             upstream::config::ConcurrencyConfig,
@@ -161,7 +171,8 @@ mod tests {
 
         let results = checker
             .check_many(packages, &mut |name| checked_names.push(name.to_string()))
-            .await;
+            .await
+            .expect("check packages");
 
         assert_eq!(checked_names, ["first", "second"]);
         assert_eq!(
@@ -177,5 +188,33 @@ mod tests {
                 .into_iter()
                 .all(|(_, result)| result.expect("check package").is_none())
         );
+    }
+
+    #[tokio::test]
+    async fn cancellation_stops_queued_checks_and_returns_an_error() {
+        let provider_manager =
+            ProviderManager::new(None, None, None, Default::default()).expect("provider manager");
+        let cancellation = Cancellation::new();
+        let checker = PackageChecker {
+            provider_manager: &provider_manager,
+            concurrency_config: ConcurrencyConfig {
+                check_concurrency: 1,
+                ..Default::default()
+            },
+            cancellation: cancellation.clone(),
+        };
+        let packages = vec![pinned_package("first"), pinned_package("second")];
+        let mut checked_names = Vec::new();
+
+        let error = checker
+            .check_many(packages, &mut |name| {
+                checked_names.push(name.to_string());
+                cancellation.request();
+            })
+            .await
+            .expect_err("the batch was cancelled");
+
+        assert!(error.is::<Cancelled>());
+        assert_eq!(checked_names, ["first"]);
     }
 }

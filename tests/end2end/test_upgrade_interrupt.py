@@ -65,6 +65,48 @@ class EndToEndUpgradeInterruptTests(unittest.TestCase):
     def test_interrupted_upgrade_restores_previous_install(self) -> None:
         scenario()
 
+    def test_interrupted_check_preserves_cache_and_skips_queued_package(self) -> None:
+        reset_fakehome()
+        server = Server(throttle_pattern="releases.html", throttle_delay=0.25, start=False)
+        self.addCleanup(server.close)
+        write_upgrade_fixtures(server)
+        server.write_bytes("queued-tool.bin", b"queued tool")
+        server.start()
+
+        run_upstream("install", server.url_for("releases.html"), "--kind", "archive",
+                     "--yes", "--trust", "none")
+        run_upstream("install", server.url_for("queued-tool.bin"), "--kind", "binary",
+                     "--yes", "--trust", "none")
+        first = package_from_list(PACKAGE)["id"]
+        queued = package_from_list("queued-tool.bin")["id"]
+        run_upstream("config", "set", "concurrency.check_concurrency=1")
+
+        write_release_page(server, 2)
+        rows = run_upstream_json("upgrade", "--check", first)
+        self.assertEqual(rows[0]["state"], "update_available")
+        cache = FAKEHOME / ".upstream" / "cache" / "updates" / "available.json"
+        saved_cache = cache.read_bytes()
+
+        with (server.directory / "releases.html").open("ab") as page:
+            page.write(b"<!--" + b"x" * (2 * 1024 * 1024) + b"-->")
+        server.request_marker.unlink()
+        before = len(server.requests())
+
+        process = start_upstream("upgrade", "--check", "--json", first, queued)
+        try:
+            server.wait_for_request()
+            process.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT)
+            stdout, stderr = process.communicate(timeout=5)
+            self.assertEqual(process.returncode, 130, (stdout, stderr))
+            self.assertEqual(stdout.strip(), "")
+            self.assertEqual(cache.read_bytes(), saved_cache)
+            self.assertFalse(any(entry["path"] == "/artifacts/queued-tool.bin"
+                                 for entry in server.requests()[before:]))
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.communicate()
+
 
 if __name__ == "__main__":
     unittest.main()

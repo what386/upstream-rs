@@ -36,3 +36,7 @@
       @created 2026-12-11 19:23
       @completed 2026-12-11 19:23
 
+- [x] feat: ctrl-c cancelable update checks
+      @created 2026-12-11 19:28
+      @completed 2026-12-11 19:28
+

@@ -1,7 +1,5 @@
-use std::sync::OnceLock;
-
 use anyhow::Result;
-use std::fmt;
+use std::{fmt, future::Future, sync::OnceLock};
 use tokio_util::sync::CancellationToken;
 
 /// Error returned when the active command was interrupted by SIGINT.
@@ -47,6 +45,14 @@ impl Cancellation {
 
     pub async fn cancelled(&self) {
         self.token.cancelled().await;
+    }
+
+    pub(crate) async fn until_cancelled<T>(&self, work: impl Future<Output = T>) -> Result<T> {
+        tokio::select! {
+            biased;
+            () = self.cancelled() => Err(Cancelled.into()),
+            result = work => Ok(result),
+        }
     }
 }
 

@@ -826,7 +826,6 @@ async fn run_check(
 
         check_pb.finish_and_clear();
         let mut rows = rows_result?;
-        persist_check_cache(paths, &rows)?;
         let available_names = rows
             .iter()
             .filter_map(|row| match &row.status {
@@ -843,6 +842,7 @@ async fn run_check(
                 .await?
         };
 
+        persist_check_cache(paths, &rows)?;
         apply_preview_failures(&mut rows, preview.failures);
         render_check_table(&rows, &preview.rows);
         let failed = check_failure_count(&rows);
@@ -870,6 +870,7 @@ async fn run_dry_run(
     let preview_rows = package_upgrade
         .preview_upgrade(names, force_option, &mut |_| {})
         .await;
+    crate::application::cancellation::check()?;
 
     let impact = match &preview_rows {
         Ok(preview) => preview.rows.iter().fold(
