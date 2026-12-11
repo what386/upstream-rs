@@ -166,7 +166,7 @@ pub enum Commands {
         force: bool,
 
         /// Check providers and refresh the cache without installing
-        #[arg(long, short, default_value_t = false)]
+        #[arg(long, short, default_value_t = false, conflicts_with_all = ["force", "trust_mode", "dry_run"])]
         check: bool,
 
         /// Print available updates as "name oldver newver" (requires --check)

@@ -129,6 +129,18 @@ pub fn validate(command: &Commands) -> GateResult {
             ..
         } => {
             release_source("install", repo_slug, &install_options.provider_options)?;
+            if let Some(provider) = source_provider(repo_slug, &install_options.provider_options)
+                && provider.is_http_download()
+                && let Some(flag) = install_options
+                    .tag
+                    .as_ref()
+                    .map(|_| "--tag")
+                    .or(install_options.semver.as_ref().map(|_| "--semver"))
+            {
+                return Err(invalid(format!(
+                    "{provider} install does not support {flag}"
+                )));
+            }
         }
         Commands::Probe {
             repo_slug,
@@ -404,6 +416,46 @@ mod tests {
             ])
             .is_err()
         );
+    }
+
+    #[test]
+    fn upgrade_check_rejects_options_it_would_ignore() {
+        for flags in [&["--force"][..], &["--trust", "checksum"], &["--dry-run"]] {
+            let args = ["upstream", "upgrade", "--check"]
+                .into_iter()
+                .chain(flags.iter().copied());
+            let Err(error) = Cli::try_parse_from(args) else {
+                panic!("expected --check to conflict with {}", flags[0]);
+            };
+            assert_eq!(error.kind(), ErrorKind::ArgumentConflict);
+            assert!(error.to_string().contains(flags[0]), "{error}");
+        }
+    }
+
+    #[test]
+    fn http_installs_reject_release_selectors() {
+        for source in [
+            &["install", "https://example.com/tool.zip"][..],
+            &["install", "https://example.com/downloads.html"],
+            &[
+                "install",
+                "https://example.com/tool",
+                "--provider",
+                "direct",
+            ],
+            &[
+                "install",
+                "https://example.com/downloads.html",
+                "--provider",
+                "scraper",
+            ],
+        ] {
+            validate(&parse(source).command).unwrap();
+            for flag in ["--tag", "--semver"] {
+                let args = [source, &[flag, "1.0.0"]].concat();
+                rejected(&args, flag);
+            }
+        }
     }
 
     #[test]
