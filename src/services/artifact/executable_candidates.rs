@@ -1,6 +1,4 @@
 //! Discover executable files and rank fallback commands in extracted artifacts.
-#[cfg(unix)]
-use std::io::Read;
 use std::{
     cmp::Reverse,
     fs,
@@ -263,62 +261,16 @@ fn executable_header_score(_path: &Path) -> Option<u8> {
 
 #[cfg(unix)]
 fn executable_header_score(path: &Path) -> Option<u8> {
-    let Ok(mut file) = fs::File::open(path) else {
-        return None;
-    };
+    use super::executable_format::{ExecutableFormat, detect};
 
-    let mut header = [0_u8; 64];
-    // A short file is valid input (for example, a small shell script).
-    let mut read = 0;
-    while read < header.len() {
-        match file.read(&mut header[read..]) {
-            Ok(0) => break,
-            Ok(count) => read += count,
-            Err(_) => return None,
-        }
+    match detect(path).ok()?? {
+        ExecutableFormat::Script => Some(SCRIPT_SCORE),
+        #[cfg(target_os = "linux")]
+        ExecutableFormat::Elf => Some(80),
+        #[cfg(target_os = "macos")]
+        ExecutableFormat::MachO => Some(80),
+        _ => None,
     }
-
-    let header = &header[..read];
-
-    if header.starts_with(b"#!/") || header.starts_with(b"#! /") {
-        return Some(SCRIPT_SCORE);
-    }
-
-    #[cfg(target_os = "linux")]
-    if header.len() >= 52 && header.starts_with(b"\x7fELF") {
-        let kind = match header[5] {
-            1 => u16::from_le_bytes([header[16], header[17]]),
-            2 => u16::from_be_bytes([header[16], header[17]]),
-            _ => return None,
-        };
-
-        let entry = match header[4] {
-            1 => &header[24..28],
-            2 if header.len() >= 64 => &header[24..32],
-            _ => return None,
-        };
-
-        // ET_EXEC, or a PIE (ET_DYN with an entry point). Shared libraries
-        // normally have no entry point and must not become commands.
-        return (kind == 2 || (kind == 3 && entry.iter().any(|byte| *byte != 0))).then_some(80);
-    }
-
-    #[cfg(target_os = "macos")]
-    if header.len() >= 28 {
-        let kind = match &header[..4] {
-            [0xce, 0xfa, 0xed, 0xfe] | [0xcf, 0xfa, 0xed, 0xfe] => {
-                u32::from_le_bytes(header[12..16].try_into().unwrap())
-            }
-            [0xfe, 0xed, 0xfa, 0xce] | [0xfe, 0xed, 0xfa, 0xcf] => {
-                u32::from_be_bytes(header[12..16].try_into().unwrap())
-            }
-            _ => return None,
-        };
-
-        return (kind == 2).then_some(80); // MH_EXECUTE
-    }
-
-    None
 }
 
 #[cfg(test)]

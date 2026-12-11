@@ -15,6 +15,18 @@ pub fn temp_root(prefix: &str, name: &str) -> PathBuf {
     std::env::temp_dir().join(format!("{prefix}-{name}-{nanos}"))
 }
 
+pub fn pe_executable_header() -> [u8; 158] {
+    let mut header = [0; 158];
+    header[..2].copy_from_slice(b"MZ");
+    header[60..64].copy_from_slice(&64_u32.to_le_bytes());
+    header[64..68].copy_from_slice(b"PE\0\0");
+    header[84..86].copy_from_slice(&70_u16.to_le_bytes());
+    header[86..88].copy_from_slice(&2_u16.to_le_bytes());
+    header[88..90].copy_from_slice(&0x20b_u16.to_le_bytes());
+    header[156..158].copy_from_slice(&3_u16.to_le_bytes());
+    header
+}
+
 pub fn upstream_paths(root: &Path) -> UpstreamPaths {
     let dirs = AppDirs {
         user_dir: root.to_path_buf(),

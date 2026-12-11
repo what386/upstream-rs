@@ -4,11 +4,16 @@ use jiff::Timestamp;
 use std::path::Path;
 
 use crate::{
-    models::upstream::{Package, PackageExecutable},
+    models::{
+        common::enums::Filetype,
+        upstream::{Package, PackageExecutable},
+    },
     providers::assets::filenames::simplify::executable_alias,
     services::{
         artifact::{
-            archive_layout, compression_handler, executable_candidates, permission_handler,
+            archive_layout, compression_handler, executable_candidates,
+            executable_format::{self, ExecutableFormat},
+            permission_handler,
         },
         integration::{CompletionManager, UnitManager},
         packaging::staging::InstallWorkspace,
@@ -349,6 +354,7 @@ pub(super) fn handle_appimage<H>(
 where
     H: FnMut(&str),
 {
+    validate_executable(asset_path, Filetype::AppImage)?;
     let filename = asset_path
         .file_name()
         .ok_or_else(|| anyhow!("Invalid path: no filename"))?;
@@ -503,6 +509,7 @@ pub(super) fn handle_file<H>(
 where
     H: FnMut(&str),
 {
+    validate_executable(asset_path, package.filetype)?;
     let filename = asset_path
         .file_name()
         .ok_or_else(|| anyhow!("Invalid path: no filename"))?;
@@ -529,6 +536,22 @@ where
     set_executable_aliases(&mut package, vec![out_path], None);
     package.last_upgraded = Timestamp::now();
     Ok(package)
+}
+
+fn validate_executable(path: &Path, filetype: Filetype) -> Result<()> {
+    let format = executable_format::detect(path)
+        .with_context(|| format!("Failed to inspect executable '{}'", path.display()))?;
+    let recognized = match filetype {
+        Filetype::AppImage => matches!(format, Some(ExecutableFormat::Elf)),
+        Filetype::WinExe => matches!(format, Some(ExecutableFormat::Pe { .. })),
+        _ => format.is_some(),
+    };
+    anyhow::ensure!(
+        recognized,
+        "Payload '{}' is not a recognized executable for {filetype}",
+        path.display()
+    );
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]
@@ -1182,7 +1205,8 @@ mod wrapped_winexe_tests {
         let mut zip = ZipWriter::new(fs::File::create(path).unwrap());
         for name in names {
             zip.start_file(*name, SimpleFileOptions::default()).unwrap();
-            zip.write_all(b"executable payload").unwrap();
+            zip.write_all(&test_support::pe_executable_header())
+                .unwrap();
         }
 
         zip.finish().unwrap();
@@ -1219,7 +1243,10 @@ mod wrapped_winexe_tests {
         );
 
         assert_eq!(installed.executables[0].path, destination);
-        assert_eq!(fs::read(destination).unwrap(), b"executable payload");
+        assert_eq!(
+            fs::read(destination).unwrap(),
+            test_support::pe_executable_header()
+        );
         assert!(archive.exists());
         drop(workspace);
         fs::remove_dir_all(root).unwrap();

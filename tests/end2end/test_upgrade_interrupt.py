@@ -70,7 +70,7 @@ class EndToEndUpgradeInterruptTests(unittest.TestCase):
         server = Server(throttle_pattern="releases.html", throttle_delay=0.25, start=False)
         self.addCleanup(server.close)
         write_upgrade_fixtures(server)
-        server.write_bytes("queued-tool.bin", b"queued tool")
+        server.write_bytes("queued-tool.bin", b"#!/bin/sh\n# queued tool\n")
         server.start()
 
         run_upstream("install", server.url_for("releases.html"), "--kind", "archive",

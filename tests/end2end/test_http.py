@@ -14,9 +14,13 @@ import unittest
 from unittest.mock import patch
 
 from tests.framework.commands import run_upstream, run_upstream_json, run_upstream_result
-from tests.framework.environment import FAKEHOME, reset_fakehome
+from tests.framework.environment import FAKEHOME, ROOT, reset_fakehome
 from tests.framework.packages import package_from_list, package_path
 from tests.framework.server import Server, platform_architecture
+
+
+def script(payload: str) -> str:
+    return f"#!/bin/sh\n# {payload}\n"
 
 
 class HttpTests(unittest.TestCase):
@@ -48,8 +52,8 @@ class HttpTests(unittest.TestCase):
 
     def test_upgrade_continues_after_another_packages_update_check_fails(self) -> None:
         for name in ("broken", "working"):
-            self.server.write_bytes(f"{name}.bin", b"initial payload")
-        self.server.write_bytes("working-v2.bin", b"updated payload")
+            self.server.write_bytes(f"{name}.bin", script("initial payload").encode())
+        self.server.write_bytes("working-v2.bin", script("updated payload").encode())
         broken_api = "/api/v1/repos/owner/broken/releases"
         working_api = "/api/v1/repos/owner/working/releases"
         self.server.routes(
@@ -70,7 +74,7 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(package_from_list("broken")["release_tag"], "v1.0.0")
         upgraded = package_from_list("working")
         self.assertEqual(upgraded["release_tag"], "v2.0.0")
-        self.assertEqual(package_path(upgraded).read_bytes(), b"updated payload")
+        self.assertEqual(package_path(upgraded).read_bytes(), script("updated payload").encode())
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux desktop launchers")
     def test_source_upgrade_preserves_the_desktop_launcher(self) -> None:
@@ -120,7 +124,7 @@ class HttpTests(unittest.TestCase):
                 completion = f"{name}.bash"
                 unit = f"{name}.service"
                 binaries = {
-                    binary: b"fixture binary",
+                    binary: script("fixture binary").encode(),
                     completion: b"# fixture completion\n",
                     unit: f"[Service]\nExecStart={name}\n[Install]\nWantedBy=default.target\n".encode(),
                 }
@@ -154,8 +158,8 @@ class HttpTests(unittest.TestCase):
         api = "/api/v1/repos/owner/tool/releases"
         old = self.release("v1.0.0", "tool-old.bin")
         new = self.release("v2.0.0", "tool-new.bin")
-        self.server.write_bytes("tool-old.bin", b"old binary")
-        self.server.write_bytes("tool-new.bin", b"new binary")
+        self.server.write_bytes("tool-old.bin", script("old binary").encode())
+        self.server.write_bytes("tool-new.bin", script("new binary").encode())
         self.server.routes(self.json_route(f"{api}/tags/v1.0.0", old),
                            self.json_route(f"{api}/tags/v2.0.0", new))
         self.install("owner/tool", "--provider", "gitea", "--base-url", self.server.base_url,
@@ -164,18 +168,18 @@ class HttpTests(unittest.TestCase):
         active = package_path(original)
         failed = run_upstream_result("reinstall", "tool", "--tag", "missing")
         self.assertNotEqual(failed.returncode, 0, failed.stdout)
-        self.assertEqual(active.read_bytes(), b"old binary")
+        self.assertEqual(active.read_bytes(), script("old binary").encode())
         self.assertEqual(package_from_list("tool"), original)
         options = ("--tag", "v2.0.0", "--kind", "binary", "--channel", "preview",
                    "--match-pattern", "new", "--exclude-pattern", "old", "--desktop=false", "--trust", "none")
         before = len(self.server.requests())
         run_upstream("reinstall", "tool", *options, "--dry-run")
-        self.assertEqual(active.read_bytes(), b"old binary")
+        self.assertEqual(active.read_bytes(), script("old binary").encode())
         self.assertEqual(package_from_list("tool"), original)
         self.assertFalse(any(r["path"] == "/artifacts/tool-new.bin" for r in self.server.requests()[before:]))
         run_upstream("reinstall", "tool", *options, "--yes")
         updated = package_from_list("tool")
-        self.assertEqual(package_path(updated).read_bytes(), b"new binary")
+        self.assertEqual(package_path(updated).read_bytes(), script("new binary").encode())
         self.assertEqual(updated["release_tag"], "v2.0.0")
         self.assertEqual(updated["filetype"], "Binary")
         self.assertEqual(updated["channel"], "Preview")
@@ -184,7 +188,7 @@ class HttpTests(unittest.TestCase):
 
     def test_explicit_gitea_url_and_semver_use_the_correct_endpoints(self) -> None:
         api = "/api/v1/repos/owner/tool/releases"
-        self.server.write_bytes("tool.bin", b"new binary")
+        self.server.write_bytes("tool.bin", script("new binary").encode())
         self.server.routes(self.json_route(f"{api}/latest", self.release("v2.0.0")),
                            self.json_route(f"{api}/tags/v1.2.4", self.release("v1.2.4")))
         source = f"{self.server.base_url}/owner/tool/releases"
@@ -199,7 +203,7 @@ class HttpTests(unittest.TestCase):
 
     def test_update_check_uses_the_installed_preview_channel(self) -> None:
         api = "/api/v1/repos/owner/tool/releases"
-        self.server.write_bytes("tool.bin", b"old binary")
+        self.server.write_bytes("tool.bin", script("old binary").encode())
         self.server.routes(self.json_route(f"{api}/tags/v1.0.0", self.release("v1.0.0")),
                            self.json_route(f"{api}/latest", self.release("v2.0.0")),
                            self.json_route(api, [self.release("v2.1.0-rc1")]))
@@ -212,7 +216,7 @@ class HttpTests(unittest.TestCase):
 
     def test_update_check_logs_package_and_provider_error_in_each_output_mode(self) -> None:
         endpoint = "/api/v1/repos/owner/tool/releases/latest"
-        self.server.write_bytes("tool.bin", b"old binary")
+        self.server.write_bytes("tool.bin", script("old binary").encode())
         self.server.routes(self.json_route(endpoint, self.release("v1.0.0")))
         self.install("owner/tool", "--provider", "gitea", "--base-url", self.server.base_url)
         self.server.routes(self.route(endpoint, status=503))
@@ -247,7 +251,7 @@ class HttpTests(unittest.TestCase):
                     failures = [self.route(artifact, method="GET", status=503)] if fail_download else []
                     self.server.routes(
                         *failures,
-                        self.route(artifact, body=payload, headers=headers, content_type="application/octet-stream"),
+                        self.route(artifact, body=script(payload), headers=headers, content_type="application/octet-stream"),
                         self.route(
                             page, content_type="text/html",
                             headers={"Last-Modified": "Thu, 01 Jan 2026 00:00:00 GMT"},
@@ -272,11 +276,11 @@ class HttpTests(unittest.TestCase):
                 serve("new payload", '"new"', "Page edited", fail_download=True)
                 failed = run_upstream_result("upgrade", package_id, "--yes", "--trust", "none")
                 self.assertIn("0 upgraded, 1 failed", failed.stdout)
-                self.assertEqual(package_path(package_from_list(package_id)).read_bytes(), b"old payload")
+                self.assertEqual(package_path(package_from_list(package_id)).read_bytes(), script("old payload").encode())
 
                 serve("new payload", '"new"', "Page edited")
                 run_upstream("upgrade", package_id, "--yes", "--trust", "none")
-                self.assertEqual(package_path(package_from_list(package_id)).read_bytes(), b"new payload")
+                self.assertEqual(package_path(package_from_list(package_id)).read_bytes(), script("new payload").encode())
                 checks = run_upstream_json("upgrade", package_id, "--check")
                 self.assertEqual(checks[0]["state"], "up_to_date")
 
@@ -291,7 +295,7 @@ class HttpTests(unittest.TestCase):
     def test_download_parallel_ranges_and_ignored_range_fallback(self) -> None:
         run_upstream("config", "set", "download.low_threshold_mb=0", "download.high_threshold_mb=0",
                      "download.low_threads=2", "download.high_threads=4")
-        body = bytes(index % 251 for index in range(4096))
+        body = b"#!/bin/sh\n# " + bytes(97 + index % 26 for index in range(4096)) + b"\n"
         for mode in ("honor", "ignore"):
             with self.subTest(mode=mode):
                 name = f"tool-{mode}.bin"
@@ -319,7 +323,7 @@ class HttpTests(unittest.TestCase):
         })
         self.server.routes(
             self.json_route(f"{api}/latest", old),
-            self.route("/artifacts/tool.bin", body="old binary"),
+            self.route("/artifacts/tool.bin", body=script("old binary")),
         )
         self.install("owner/tool", "--provider", "gitea", "--base-url", self.server.base_url,
                      "--exclude-pattern", "zsync")
@@ -337,19 +341,19 @@ assert {('-u=' + browser)!r} in sys.argv, sys.argv
 descriptor = pathlib.Path(sys.argv[-1]).read_text()
 assert descriptor == 'URL: tool.bin\\n', descriptor
 output = next(arg[3:] for arg in sys.argv if arg.startswith('-o='))
-pathlib.Path(output).write_bytes(b'new binary')
+pathlib.Path(output).write_bytes({script('new binary').encode()!r})
 """)
         executable.chmod(0o755)
         with patch.dict(os.environ, {"PATH": str(executable.parent) + os.pathsep + os.environ.get("PATH", "")}):
             run_upstream("upgrade", "tool", "--yes")
-        self.assertEqual(package_path(package_from_list("tool")).read_bytes(), b"new binary")
+        self.assertEqual(package_path(package_from_list("tool")).read_bytes(), script("new binary").encode())
         paths = [request["path"] for request in self.server.requests()]
         self.assertIn("/owner/tool/releases/download/v2.0.0/tool.bin.zsync", paths)
         self.assertEqual(paths.count("/artifacts/tool.bin"), 1)
 
     def test_download_logs_actual_bytes_and_redacts_source(self) -> None:
         run_upstream("config", "set", "logging.level=debug")
-        body = b"x" * (128 * 1024)
+        body = b"#!/bin/sh\n# " + b"x" * (128 * 1024) + b"\n"
         self.server.write_bytes("tool", body)
         source = self.server.base_url.replace("http://", "http://user:private-password@") + "/tool?token=private-query#private-fragment"
         release = self.release("v1.0.0")
@@ -407,12 +411,14 @@ pathlib.Path(output).write_bytes(b'new binary')
         api = "/ocs/v1/content/data/2259793"
         current = self.json_route(api, self.ocs(self.content("v1.1.0")))
         archived = self.json_route(f"{api}/archived", self.ocs(self.content("v1.0.0")))
-        self.server.write_bytes("Example-v1.0.0.AppImage", b"fixture artifact bytes")
+        fixture = ROOT / "test-server/artifacts/appimages/fixture-tool-desktop-1.0.0-x86_64.AppImage"
+        artifact = fixture.read_bytes()
+        self.server.write_bytes("Example-v1.0.0.AppImage", artifact)
         self.server.routes(current, archived)
         run_upstream("install", "2259793", "--provider", "appimagehub", "--base-url", f"{self.server.base_url}/ocs/v1/",
                      "--tag", "v1.0.0", "--desktop=false", "--trust", "none", "--yes")
         package = package_from_list("appimagehub:2259793")
-        self.assertEqual(Path(package["install_path"]).read_bytes(), b"fixture artifact bytes")
+        self.assertEqual(Path(package["install_path"]).read_bytes(), artifact)
         self.assertEqual(package["release_tag"], "v1.0.0")
         self.assertEqual(package["provider"], "AppImageHub")
         checks = run_upstream_json("upgrade", "appimagehub:2259793", "--check")

@@ -1268,7 +1268,7 @@ mod tests {
         let source_dir = root.join("source");
         fs::create_dir_all(&source_dir).expect("create source");
         let artifact = source_dir.join("tool-bin");
-        fs::write(&artifact, b"new binary").expect("write artifact");
+        fs::write(&artifact, b"<html>download failed</html>").expect("write invalid artifact");
         let workspace = InstallWorkspace::new(&paths, "tool").expect("workspace");
         let staged_root = workspace.root().to_path_buf();
         let provider_manager =
@@ -1282,6 +1282,23 @@ mod tests {
         let mut package = make_package("tool", None, None);
         package.filetype = Filetype::Binary;
         let mut no_messages: Option<fn(&str)> = None;
+        let result = installer.install_local_artifact_files(
+            package.clone(),
+            &artifact,
+            crate::models::common::Version::new(1, 0, 0, false),
+            &mut no_messages,
+        );
+        let error = result.expect_err("reject the invalid artifact");
+        assert!(error.to_string().contains("not a recognized executable"));
+        assert!(artifact.exists());
+        assert_eq!(
+            fs::read_dir(&installer.workspace().binaries_dir)
+                .unwrap()
+                .count(),
+            0
+        );
+
+        fs::write(&artifact, b"#!/bin/sh\nexit 0\n").expect("write executable artifact");
         let installed = installer
             .install_local_artifact_files(
                 package,

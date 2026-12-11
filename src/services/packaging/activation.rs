@@ -1311,7 +1311,13 @@ mod tests {
         let first = activator
             .install_new(
                 &mut db,
-                stage_binary(&paths, "owner/tool", "tool", "release-tool.bin", b"first"),
+                stage_binary(
+                    &paths,
+                    "owner/tool",
+                    "tool",
+                    "release-tool.bin",
+                    b"#!/bin/sh\n# first\n",
+                ),
                 Some(false),
                 &mut messages,
                 &mut progress,
@@ -1322,7 +1328,13 @@ mod tests {
         let rejected = activator
             .install_new(
                 &mut db,
-                stage_binary(&paths, "other/tool", "tool", "distinct.bin", b"second"),
+                stage_binary(
+                    &paths,
+                    "other/tool",
+                    "tool",
+                    "distinct.bin",
+                    b"#!/bin/sh\n# second\n",
+                ),
                 Some(false),
                 &mut messages,
                 &mut progress,
@@ -1341,7 +1353,7 @@ mod tests {
                     "other/tool",
                     "other-tool",
                     "release-tool.bin",
-                    b"second",
+                    b"#!/bin/sh\n# second\n",
                 ),
                 Some(false),
                 &mut messages,
@@ -1366,7 +1378,7 @@ mod tests {
                     "other/tool",
                     "other-tool",
                     "distinct.bin",
-                    b"second",
+                    b"#!/bin/sh\n# second\n",
                 ),
                 Some(false),
                 &mut messages,
@@ -1378,7 +1390,13 @@ mod tests {
         let rejected = activator
             .replace(
                 &second,
-                stage_binary(&paths, "other/tool", "tool", "distinct.bin", b"replacement"),
+                stage_binary(
+                    &paths,
+                    "other/tool",
+                    "tool",
+                    "distinct.bin",
+                    b"#!/bin/sh\n# replacement\n",
+                ),
                 false,
                 &mut messages,
                 &mut progress,
@@ -1400,7 +1418,7 @@ mod tests {
                     "other/tool",
                     "other-tool",
                     "release-tool.bin",
-                    b"replacement",
+                    b"#!/bin/sh\n# replacement\n",
                 ),
                 false,
                 &mut messages,
@@ -1429,8 +1447,12 @@ mod tests {
 
         let links = SymlinkManager::new(&paths.state.symlinks_dir);
         for (name, path, contents) in [
-            ("tool", first_path, b"first".as_slice()),
-            ("other-tool", second_path, b"second".as_slice()),
+            ("tool", first_path, b"#!/bin/sh\n# first\n".as_slice()),
+            (
+                "other-tool",
+                second_path,
+                b"#!/bin/sh\n# second\n".as_slice(),
+            ),
         ] {
             assert_eq!(fs::read(path).unwrap(), contents);
             assert_eq!(fs::read(&links.link_paths(name)[0]).unwrap(), contents);
@@ -1449,7 +1471,13 @@ mod tests {
         let paths = test_support::upstream_paths(&root);
         fs::create_dir_all(&paths.state.symlinks_dir).unwrap();
         let mut db = PackageDatabase::open(&paths.metadata.packages_database_file).unwrap();
-        let mut prepared = stage_binary(&paths, "owner/tool", "tool", "tool.bin", b"payload");
+        let mut prepared = stage_binary(
+            &paths,
+            "owner/tool",
+            "tool",
+            "tool.bin",
+            b"#!/bin/sh\n# payload\n",
+        );
         let mut helper = prepared.package.executables[0].clone();
         helper.name = "helper".to_string();
         prepared.package.executables.push(helper);
@@ -1482,7 +1510,13 @@ mod tests {
         fs::write(&bash, b"edited completion\n").unwrap();
         fs::write(&legacy_helper, b"old secondary completion").unwrap();
 
-        let prepared = stage_binary(&paths, "owner/tool", "tool", "tool.bin", b"new payload");
+        let prepared = stage_binary(
+            &paths,
+            "owner/tool",
+            "tool",
+            "tool.bin",
+            b"#!/bin/sh\n# new payload\n",
+        );
         let [first, second, ..] = CompletionManager::with_paths(prepared.workspace.completions())
             .package_completion_paths("tool");
 
@@ -1526,7 +1560,13 @@ mod tests {
         let paths = test_support::upstream_paths(&root);
         fs::create_dir_all(&paths.state.symlinks_dir).unwrap();
         let mut db = PackageDatabase::open(&paths.metadata.packages_database_file).unwrap();
-        let prepared = stage_binary(&paths, "owner/tool", "tool", "tool.bin", b"payload");
+        let prepared = stage_binary(
+            &paths,
+            "owner/tool",
+            "tool",
+            "tool.bin",
+            b"#!/bin/sh\n# payload\n",
+        );
         let [bash, fish, ..] = CompletionManager::new(&paths).package_completion_paths("tool");
         fs::create_dir_all(bash.parent().unwrap()).unwrap();
         fs::write(&bash, b"existing completion").unwrap();

@@ -40,3 +40,7 @@
       @created 2026-12-11 19:28
       @completed 2026-12-11 19:28
 
+- [x] feat: allowlist for executable formats
+      @created 2026-12-11 20:08
+      @completed 2026-12-11 20:08
+

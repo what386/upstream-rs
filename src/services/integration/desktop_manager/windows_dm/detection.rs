@@ -1,10 +1,11 @@
-use crate::{models::upstream::Package, services::integration::desktop_manager::archive_detection};
-
-use std::{
-    fs,
-    io::{Read, Seek, SeekFrom},
-    path::Path,
+use crate::{
+    models::upstream::Package,
+    services::{
+        artifact::executable_format::{ExecutableFormat, detect},
+        integration::desktop_manager::archive_detection,
+    },
 };
+use std::path::Path;
 
 pub(super) fn should_auto_integrate(package: &Package) -> bool {
     // A bundled GUI helper must not turn a console package into a desktop app.
@@ -14,36 +15,11 @@ pub(super) fn should_auto_integrate(package: &Package) -> bool {
         || archive_detection::package_has_desktop_data(package)
 }
 
-/// Reading a PE subsystem requires only the DOS header and the start of the PE
-/// header, for both PE32 and PE32+. Console applications can have icons too.
 fn windows_gui_executable(path: &Path) -> bool {
-    let Ok(mut file) = fs::File::open(path) else {
-        return false;
-    };
-
-    let mut dos = [0; 64];
-    if file.read_exact(&mut dos).is_err() || &dos[..2] != b"MZ" {
-        return false;
-    }
-
-    let offset = u32::from_le_bytes(dos[60..64].try_into().unwrap()) as u64;
-    let mut pe = [0; 94];
-    if offset < 64
-        || file.seek(SeekFrom::Start(offset)).is_err()
-        || file.read_exact(&mut pe).is_err()
-        || &pe[..4] != b"PE\0\0"
-    {
-        return false;
-    }
-
-    let characteristics = u16::from_le_bytes([pe[22], pe[23]]);
-    let optional_size = u16::from_le_bytes([pe[20], pe[21]]);
-    let magic = u16::from_le_bytes([pe[24], pe[25]]);
-    characteristics & 0x0002 != 0 // executable image
-        && characteristics & 0x2000 == 0 // not a DLL
-        && optional_size >= 70
-        && matches!(magic, 0x10b | 0x20b)
-        && u16::from_le_bytes([pe[92], pe[93]]) == 2 // WINDOWS_GUI
+    matches!(
+        detect(path),
+        Ok(Some(ExecutableFormat::Pe { subsystem: 2 }))
+    )
 }
 
 #[cfg(test)]
@@ -53,6 +29,7 @@ mod tests {
         common::enums::{Channel, Filetype, Provider},
         upstream::Package,
     };
+    use std::fs;
 
     fn package(root: &Path) -> Package {
         let mut package = Package::with_defaults(
