@@ -5,7 +5,7 @@ use std::{path::Path, time::Instant};
 
 use crate::models::provider::Asset;
 use crate::models::upstream::config::DownloadConfig;
-use crate::providers::shared::{USER_AGENT, download_handler, http_status};
+use crate::providers::shared::{USER_AGENT, download_handler, http_client_builder, http_status};
 
 #[derive(Debug, Clone)]
 pub struct HttpAssetInfo {
@@ -98,7 +98,7 @@ impl HttpClient {
     }
 
     pub fn new(download_config: DownloadConfig) -> Result<Self> {
-        let client = Client::builder()
+        let client = http_client_builder()
             .user_agent(USER_AGENT)
             .build()
             .context("Failed to build HTTP client")?;

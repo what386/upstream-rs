@@ -3,7 +3,7 @@ use jiff::Timestamp;
 use reqwest::{Client, Url, header, redirect::Policy};
 use std::path::Path;
 
-use super::download_handler;
+use super::{download_handler, http_client_builder};
 use crate::models::{
     common::Version,
     provider::{Asset, Release},
@@ -110,7 +110,9 @@ impl ForgeClient {
             "Forge API requires HTTP(S)"
         );
 
-        let anonymous = Client::builder().default_headers(headers.clone()).build()?;
+        let anonymous = http_client_builder()
+            .default_headers(headers.clone())
+            .build()?;
         let api = if let Some((name, mut value)) = credential {
             value.set_sensitive(true);
             headers.insert(name, value);
@@ -127,7 +129,7 @@ impl ForgeClient {
                 }
             });
 
-            Client::builder()
+            http_client_builder()
                 .default_headers(headers)
                 .redirect(redirect)
                 .build()?

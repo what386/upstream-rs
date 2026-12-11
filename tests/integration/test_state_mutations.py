@@ -91,6 +91,19 @@ class StateMutationTests(unittest.TestCase):
     def test_state_mutations(self) -> None:
         scenario()
 
+    def test_install_rejects_an_installed_package_before_resolving_the_version(self) -> None:
+        reset_fakehome()
+        seed_installed_package()
+
+        source = f"fixture/{PACKAGE}"
+        result = run_upstream_result("install", source, "--semver", "invalid", "--yes")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"Package 'github:{source}' already exists", result.stderr)
+
+        preview = run_upstream_result("install", source, "--semver", "invalid", "--dry-run")
+        self.assertNotEqual(preview.returncode, 0)
+        self.assertIn("Invalid semantic version 'invalid'", preview.stderr)
+
     def test_build_rejects_an_installed_package_before_resolving_the_version(self) -> None:
         reset_fakehome()
         seed_installed_package()
