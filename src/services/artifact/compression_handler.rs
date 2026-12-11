@@ -1,16 +1,70 @@
 use crate::application::cancellation;
-use anyhow::{Result, anyhow};
+use anyhow::{Result, anyhow, ensure};
 use bzip2::read::BzDecoder;
 use flate2::read::GzDecoder;
 use liblzma::read::XzDecoder;
 use std::borrow::Cow;
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 use std::time::Instant;
 use tar::Archive;
 use zip::ZipArchive;
 use zstd::Decoder as ZstdDecoder;
+
+#[derive(Clone, Copy)]
+struct ExtractionLimits {
+    entries: usize,
+    bytes: u64,
+}
+
+const EXTRACTION_LIMITS: ExtractionLimits = ExtractionLimits {
+    entries: 250_000,
+    bytes: 16 * 1024 * 1024 * 1024,
+};
+
+impl ExtractionLimits {
+    fn entry_limit_error(self) -> anyhow::Error {
+        anyhow!(
+            "Archive exceeds the extraction entry limit ({} entries)",
+            self.entries
+        )
+    }
+
+    fn size_limit_error(self) -> anyhow::Error {
+        anyhow!(
+            "Archive exceeds the extracted size limit ({} bytes)",
+            self.bytes
+        )
+    }
+
+    fn check_entries(self, count: usize) -> Result<()> {
+        ensure!(count <= self.entries, self.entry_limit_error());
+        Ok(())
+    }
+
+    fn reserve_bytes(self, remaining: &mut u64, bytes: u64) -> Result<()> {
+        *remaining = remaining
+            .checked_sub(bytes)
+            .ok_or_else(|| self.size_limit_error())?;
+        Ok(())
+    }
+
+    fn copy_payload(
+        self,
+        input: &mut impl Read,
+        output: &mut File,
+        remaining: &mut u64,
+    ) -> Result<()> {
+        let copied = io::copy(&mut input.by_ref().take(*remaining), output)?;
+        self.reserve_bytes(remaining, copied)?;
+        if *remaining == 0 {
+            // Distinguish a file that ends exactly at the limit from excess data.
+            self.reserve_bytes(remaining, input.read(&mut [0])? as u64)?;
+        }
+        Ok(())
+    }
+}
 
 /// Decompress a file into the output folder and return the root path extracted.
 ///
@@ -27,6 +81,15 @@ pub fn decompress_with_progress(
     input: &Path,
     output: &Path,
     progress: &mut dyn FnMut(u64, u64),
+) -> Result<PathBuf> {
+    decompress_with_limits(input, output, progress, EXTRACTION_LIMITS)
+}
+
+fn decompress_with_limits(
+    input: &Path,
+    output: &Path,
+    progress: &mut dyn FnMut(u64, u64),
+    limits: ExtractionLimits,
 ) -> Result<PathBuf> {
     let started = Instant::now();
     tracing::debug!("Archive extraction started");
@@ -59,60 +122,56 @@ pub fn decompress_with_progress(
 
     let name = file_name.to_lowercase();
 
-    let is_tar = ext == "tar"
-        || [
-            ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tbz", ".tar.xz", ".txz", ".tar.zst", ".tzst",
-        ]
-        .iter()
-        .any(|suffix| name.ends_with(suffix));
-
-    if is_tar {
-        // A fresh directory prevents existing files or links from redirecting writes.
-        std::fs::create_dir(&extract_dir)?;
-    } else {
-        std::fs::create_dir_all(&extract_dir)?;
-    }
+    // Own a fresh extraction directory so a failed extraction can be removed safely.
+    std::fs::create_dir(&extract_dir)?;
 
     let result = if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
-        decompress_tar_with(input, &extract_dir, progress, |r| Ok(GzDecoder::new(r)))
+        decompress_tar_with(input, &extract_dir, progress, limits, |r| {
+            Ok(GzDecoder::new(r))
+        })
     } else if name.ends_with(".tar.bz2") || name.ends_with(".tbz2") || name.ends_with(".tbz") {
-        decompress_tar_with(input, &extract_dir, progress, |r| Ok(BzDecoder::new(r)))
+        decompress_tar_with(input, &extract_dir, progress, limits, |r| {
+            Ok(BzDecoder::new(r))
+        })
     } else if name.ends_with(".tar.xz") || name.ends_with(".txz") {
-        decompress_tar_with(input, &extract_dir, progress, |r| Ok(XzDecoder::new(r)))
+        decompress_tar_with(input, &extract_dir, progress, limits, |r| {
+            Ok(XzDecoder::new(r))
+        })
     } else if name.ends_with(".tar.zst") || name.ends_with(".tzst") {
-        decompress_tar_with(input, &extract_dir, progress, |r| {
+        decompress_tar_with(input, &extract_dir, progress, limits, |r| {
             ZstdDecoder::new(r).map_err(Into::into)
         })
     } else {
         match ext.as_str() {
-            "zip" => decompress_zip(input, &extract_dir, progress),
-            "gz" => decompress_single(input, &extract_dir, progress, |r| Ok(GzDecoder::new(r))),
-            "bz2" => decompress_single(input, &extract_dir, progress, |r| Ok(BzDecoder::new(r))),
-            "xz" => decompress_single(input, &extract_dir, progress, |r| Ok(XzDecoder::new(r))),
-            "zst" => decompress_single(input, &extract_dir, progress, |r| {
+            "zip" => decompress_zip(input, &extract_dir, progress, limits),
+            "gz" => decompress_single(input, &extract_dir, progress, limits, |r| {
+                Ok(GzDecoder::new(r))
+            }),
+            "bz2" => decompress_single(input, &extract_dir, progress, limits, |r| {
+                Ok(BzDecoder::new(r))
+            }),
+            "xz" => decompress_single(input, &extract_dir, progress, limits, |r| {
+                Ok(XzDecoder::new(r))
+            }),
+            "zst" => decompress_single(input, &extract_dir, progress, limits, |r| {
                 ZstdDecoder::new(r).map_err(Into::into)
             }),
-            "tar" => unpack_tar(input, &extract_dir, progress),
-            "7z" => decompress_7z(input, &extract_dir, progress),
+            "tar" => unpack_tar(input, &extract_dir, progress, limits),
+            "7z" => decompress_7z(input, &extract_dir, progress, limits),
             _ => Err(anyhow!("Unsupported format: {}", input.display())),
         }
     };
 
-    if is_tar && result.is_err() {
-        let _ = std::fs::remove_dir_all(&extract_dir);
+    if result.is_err()
+        && let Err(error) = std::fs::remove_dir_all(&extract_dir)
+        && error.kind() != io::ErrorKind::NotFound
+    {
+        tracing::warn!(path = %extract_dir.display(), %error, "Could not remove incomplete extraction");
     }
 
-    let root = finish_extraction(&extract_dir, result)?;
+    let root = result?;
     tracing::debug!(root = %root.display(), elapsed_ms = started.elapsed().as_millis() as u64, "Archive extracted");
     Ok(root)
-}
-
-fn finish_extraction(path: &Path, result: Result<PathBuf>) -> Result<PathBuf> {
-    if result.is_err() && cancellation::is_requested() {
-        let _ = std::fs::remove_dir_all(path);
-    }
-
-    result
 }
 
 pub(super) fn safe_join_extract_path(extract_dir: &Path, entry_path: &Path) -> Result<PathBuf> {
@@ -208,11 +267,19 @@ fn validate_tar_symlinks(root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn unpack_tar_entries<R: Read>(archive: &mut Archive<R>, extract_dir: &Path) -> Result<PathBuf> {
+fn unpack_tar_entries<R: Read>(
+    archive: &mut Archive<R>,
+    extract_dir: &Path,
+    limits: ExtractionLimits,
+) -> Result<PathBuf> {
     let mut paths = Vec::new();
-    for entry in archive.entries()? {
+    let mut remaining = limits.bytes;
+    for (index, entry) in archive.entries()?.enumerate() {
         cancellation::check()?;
+        limits.check_entries(index + 1)?;
         let mut entry = entry?;
+        // The tar reader enforces the entry's length, including the logical size of sparse files.
+        limits.reserve_bytes(&mut remaining, entry.size())?;
         let entry_path = entry.path()?;
         let path = safe_join_extract_path(extract_dir, &entry_path)?;
         let entry_type = entry.header().entry_type();
@@ -298,10 +365,13 @@ fn decompress_zip(
     input: &Path,
     extract_dir: &Path,
     progress: &mut dyn FnMut(u64, u64),
+    limits: ExtractionLimits,
 ) -> Result<PathBuf> {
     let file = progress_reader(input, progress)?;
     let mut archive = ZipArchive::new(file)?;
+    limits.check_entries(archive.len())?;
     let mut paths = Vec::new();
+    let mut remaining = limits.bytes;
     for i in 0..archive.len() {
         cancellation::check()?;
         let mut file = archive.by_index(i)?;
@@ -315,7 +385,7 @@ fn decompress_zip(
             }
 
             let mut out = File::create(&out_path)?;
-            std::io::copy(&mut file, &mut out)?;
+            limits.copy_payload(&mut file, &mut out, &mut remaining)?;
             restore_zip_permissions(&file, &out_path)?;
             paths.push(out_path);
         }
@@ -352,22 +422,36 @@ fn decompress_7z(
     input: &Path,
     extract_dir: &Path,
     progress: &mut dyn FnMut(u64, u64),
+    limits: ExtractionLimits,
 ) -> Result<PathBuf> {
     let total = input.metadata()?.len();
     progress(0, total);
     let mut paths = Vec::new();
-    sevenz_rust2::decompress_file_with_extract_fn(input, extract_dir, |entry, reader, _dest| {
-        cancellation::check()
-            .map_err(|err| sevenz_rust2::Error::Other(Cow::Owned(err.to_string())))?;
-        let out_path = safe_join_extract_path(extract_dir, Path::new(entry.name()))
-            .map_err(|err| sevenz_rust2::Error::Other(Cow::Owned(err.to_string())))?;
+    let seven_zip_limits = sevenz_rust2::ExtractLimits::new()
+        .max_total_size(limits.bytes)
+        .max_entries(limits.entries);
+    sevenz_rust2::decompress_with_extract_fn_and_limits(
+        File::open(input)?,
+        extract_dir,
+        seven_zip_limits,
+        |entry, reader, _dest| {
+            cancellation::check()
+                .map_err(|err| sevenz_rust2::Error::Other(Cow::Owned(err.to_string())))?;
+            let out_path = safe_join_extract_path(extract_dir, Path::new(entry.name()))
+                .map_err(|err| sevenz_rust2::Error::Other(Cow::Owned(err.to_string())))?;
 
-        let extracted = sevenz_rust2::default_entry_extract_fn(entry, reader, &out_path)?;
-        if extracted && !entry.is_directory() {
-            paths.push(out_path);
-        }
+            let extracted = sevenz_rust2::default_entry_extract_fn(entry, reader, &out_path)?;
+            if extracted && !entry.is_directory() {
+                paths.push(out_path);
+            }
 
-        Ok(extracted)
+            Ok(extracted)
+        },
+    )
+    .map_err(|error| match error {
+        sevenz_rust2::Error::EntryLimitExceeded { .. } => limits.entry_limit_error(),
+        sevenz_rust2::Error::TotalSizeLimitExceeded { .. } => limits.size_limit_error(),
+        error => error.into(),
     })?;
     progress(total, total);
     common_root(&paths, extract_dir)
@@ -379,10 +463,11 @@ fn unpack_tar(
     input: &Path,
     extract_dir: &Path,
     progress: &mut dyn FnMut(u64, u64),
+    limits: ExtractionLimits,
 ) -> Result<PathBuf> {
     let file = progress_reader(input, progress)?;
     let mut archive = Archive::new(file);
-    unpack_tar_entries(&mut archive, extract_dir)
+    unpack_tar_entries(&mut archive, extract_dir, limits)
 }
 
 /// Wraps a progress-tracked file reader in a decoder and unpacks it as a tar
@@ -392,12 +477,13 @@ fn decompress_tar_with<'p, D: Read>(
     input: &Path,
     extract_dir: &Path,
     progress: &'p mut dyn FnMut(u64, u64),
+    limits: ExtractionLimits,
     make_decoder: impl FnOnce(ProgressReader<'p, File>) -> Result<D>,
 ) -> Result<PathBuf> {
     let file = progress_reader(input, progress)?;
     let tar = make_decoder(file)?;
     let mut archive = Archive::new(tar);
-    unpack_tar_entries(&mut archive, extract_dir)
+    unpack_tar_entries(&mut archive, extract_dir, limits)
 }
 
 /// Wraps a progress-tracked file reader in a decoder and streams it out to a
@@ -407,8 +493,10 @@ fn decompress_single<'p, D: Read>(
     input: &Path,
     extract_dir: &Path,
     progress: &'p mut dyn FnMut(u64, u64),
+    limits: ExtractionLimits,
     make_decoder: impl FnOnce(ProgressReader<'p, File>) -> Result<D>,
 ) -> Result<PathBuf> {
+    limits.check_entries(1)?;
     let file = progress_reader(input, progress)?;
     let mut decoder = make_decoder(file)?;
     let out_name = input
@@ -417,7 +505,8 @@ fn decompress_single<'p, D: Read>(
 
     let out_path = extract_dir.join(out_name);
     let mut out = File::create(&out_path)?;
-    std::io::copy(&mut decoder, &mut out)?;
+    let mut remaining = limits.bytes;
+    limits.copy_payload(&mut decoder, &mut out, &mut remaining)?;
     Ok(out_path)
 }
 
@@ -450,10 +539,7 @@ fn progress_reader<'a>(
 impl<R: Read> Read for ProgressReader<'_, R> {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
         if cancellation::is_requested() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Interrupted,
-                "Operation interrupted by CTRL-C",
-            ));
+            return Err(io::Error::other(cancellation::Cancelled));
         }
 
         let count = self.reader.read(buffer)?;
@@ -528,7 +614,7 @@ fn common_root(paths: &[PathBuf], extract_dir: &Path) -> Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::decompress;
+    use super::{ExtractionLimits, decompress, decompress_with_limits};
     use std::path::{Path, PathBuf};
     use std::time::{SystemTime, UNIX_EPOCH};
     use std::{fs, io};
@@ -566,6 +652,109 @@ mod tests {
             message.contains("absolute path") || message.contains("escapes extraction root"),
             "unexpected path safety error: {message}"
         );
+    }
+
+    #[test]
+    fn archive_limits_bound_total_output_and_entry_count() {
+        use std::io::Write;
+        use tar::{Builder, Header};
+        use zip::{ZipWriter, write::SimpleFileOptions};
+
+        let root = tempfile::tempdir().unwrap();
+        let zip = root.path().join("bundle.zip");
+        let tar = root.path().join("bundle.tar");
+        let seven_zip = root.path().join("bundle.7z");
+        let source = root.path().join("source");
+        fs::create_dir(&source).unwrap();
+        let mut zip_writer = ZipWriter::new(fs::File::create(&zip).unwrap());
+        let mut tar_writer = Builder::new(fs::File::create(&tar).unwrap());
+
+        for name in ["first", "second"] {
+            zip_writer
+                .start_file(name, SimpleFileOptions::default())
+                .unwrap();
+            zip_writer.write_all(b"data").unwrap();
+            let mut header = Header::new_gnu();
+            header.set_size(4);
+            header.set_mode(0o644);
+            header.set_cksum();
+            tar_writer
+                .append_data(&mut header, name, &b"data"[..])
+                .unwrap();
+            fs::write(source.join(name), b"data").unwrap();
+        }
+        zip_writer.finish().unwrap();
+        drop(tar_writer.into_inner().unwrap());
+        sevenz_rust2::compress_to_path(&source, &seven_zip).unwrap();
+
+        for archive in [zip, tar, seven_zip] {
+            let output = root.path().join(archive.extension().unwrap());
+            for (limits, expected) in [
+                (
+                    ExtractionLimits {
+                        entries: 3,
+                        bytes: 7,
+                    },
+                    "size limit",
+                ),
+                (
+                    ExtractionLimits {
+                        entries: 1,
+                        bytes: 8,
+                    },
+                    "entry limit",
+                ),
+            ] {
+                let error = decompress_with_limits(&archive, &output, &mut |_, _| {}, limits)
+                    .expect_err("reject over-budget archive");
+                assert!(error.to_string().contains(expected), "{archive:?}: {error}");
+                assert_eq!(fs::read_dir(&output).unwrap().count(), 0);
+            }
+
+            let extracted = decompress_with_limits(
+                &archive,
+                &output,
+                &mut |_, _| {},
+                ExtractionLimits {
+                    entries: 3,
+                    bytes: 8,
+                },
+            )
+            .expect("allow an archive that meets the exact byte limit");
+            assert_eq!(fs::read(extracted.join("first")).unwrap(), b"data");
+            assert_eq!(fs::read(extracted.join("second")).unwrap(), b"data");
+        }
+    }
+
+    #[test]
+    fn single_file_extraction_cleans_up_when_output_exceeds_the_limit() {
+        let root = tempfile::tempdir().unwrap();
+        let input = fixture_path("compression/archives/hello.gz");
+        let output = root.path().join("out");
+        let error = decompress_with_limits(
+            &input,
+            &output,
+            &mut |_, _| {},
+            ExtractionLimits {
+                entries: 1,
+                bytes: 7,
+            },
+        )
+        .expect_err("reject over-budget output");
+        assert!(error.to_string().contains("size limit"), "{error}");
+        assert_eq!(fs::read_dir(&output).unwrap().count(), 0);
+
+        let extracted = decompress_with_limits(
+            &input,
+            &output,
+            &mut |_, _| {},
+            ExtractionLimits {
+                entries: 1,
+                bytes: 8,
+            },
+        )
+        .expect("allow output that meets the exact byte limit");
+        assert_eq!(fs::read(extracted).unwrap(), b"hello-gz");
     }
 
     #[test]

@@ -62,6 +62,10 @@ upstream import keys ./publisher.pub
 upstream install owner/repo --trust signature
 ```
 
+ZIP, tar, and 7z archives are limited to 250,000 entries and 16 GiB of
+uncompressed output per archive. The same size limit applies to compressed
+single files.
+
 ## Package documentation and caches
 
 ```bash
