@@ -4,6 +4,23 @@
 
 _Generated on 2026-12-11_
 
+## 2.29.2 — 2026-12-11
+
+### Changes
+
+- fix: detect existing installs in the Windows installer
+- fix: keep Windows installer failures from closing PowerShell
+- fix: bundle .NET apphost dependencies
+- fix: tolerate missing signature keys in best-effort mode
+- fix: derive GitLab asset filenames from URLs
+- fix: name Go executables for versioned module paths
+- fix: reject installed packages before starting a build
+- fix: correct bash and zsh completion cursors and suppress errors
+- fix: preserve ANSI escapes in pager clipping
+- fix: ignore headings inside fenced code in docs
+- fix: use shell completion directories on macOS
+
+
 ## 2.29.1 — 2026-12-11
 
 ### Changes
