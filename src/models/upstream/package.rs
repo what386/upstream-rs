@@ -114,10 +114,43 @@ impl Package {
             .as_deref()
             .is_some_and(|installed| installed == release.tag)
         {
-            return false;
+            let rolling = self.channel == Channel::Nightly
+                || matches!(
+                    release.tag.to_ascii_lowercase().as_str(),
+                    "nightly"
+                        | "latest"
+                        | "continuous"
+                        | "rolling"
+                        | "main"
+                        | "master"
+                        | "canary"
+                        | "edge"
+                        | "snapshot"
+                );
+            return rolling
+                && release.version.is_unknown()
+                && release.published_at > self.release_published_at.unwrap_or(self.last_upgraded);
         }
 
-        match release.version.partial_cmp(&self.version) {
+        // Older records may contain the truncated numeric core of a release tag.
+        let recorded_tag_version = self
+            .release_tag
+            .as_deref()
+            .and_then(|tag| Version::from_tag(tag).ok())
+            .filter(|version| {
+                self.version.full_semver().is_none()
+                    && version.full_semver().is_some()
+                    && version
+                        .semver_components()
+                        .zip(self.version.semver_components())
+                        .is_some_and(|(tag, stored)| {
+                            (tag.0, tag.1, tag.2) == (stored.0, stored.1, stored.2)
+                        })
+            });
+        match release
+            .version
+            .partial_cmp(recorded_tag_version.as_ref().unwrap_or(&self.version))
+        {
             Some(std::cmp::Ordering::Greater) => true,
             Some(_) => false,
             None => match self.release_published_at {
@@ -353,6 +386,17 @@ mod tests {
         };
 
         assert!(package.is_update_available(&changed_without_timestamp));
+    }
+
+    #[test]
+    fn rolling_tags_update_only_when_publication_advances() {
+        let mut package = update_test_package(Version::Unknown, Channel::Nightly);
+        let mut release = update_test_release(Version::Unknown, SignedDuration::from_hours(24));
+        release.tag = "nightly".into();
+        package.record_release(&release);
+        assert!(!package.is_update_available(&release));
+        release.published_at += SignedDuration::from_secs(1);
+        assert!(package.is_update_available(&release));
     }
 
     #[test]

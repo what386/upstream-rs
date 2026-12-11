@@ -121,8 +121,18 @@ impl Version {
                 major,
                 minor,
                 patch,
+                full,
                 ..
-            } => format!("{major}.{minor}.{patch}"),
+            } => full.as_deref().map_or_else(
+                || format!("{major}.{minor}.{patch}"),
+                |version| {
+                    version
+                        .split(['-', '+'])
+                        .next()
+                        .unwrap_or(version)
+                        .to_owned()
+                },
+            ),
             Self::Datetime {
                 timestamp,
                 revision,
@@ -217,6 +227,15 @@ impl Version {
             .find_map(|prefix| lowered.strip_prefix(prefix).map(|_| &tag[prefix.len()..]))
             .unwrap_or(tag);
 
+        if let Ok(version) = Self::parse(cleaned) {
+            return Ok(version);
+        }
+        if let Some(core) = Self::find_triplet(cleaned)
+            && let Some(index) = cleaned.find(&core)
+            && let Ok(version) = Self::parse(&cleaned[index..])
+        {
+            return Ok(version);
+        }
         Self::from_filename(cleaned)
     }
 
@@ -279,13 +298,28 @@ impl Version {
         }
     }
 
-    fn parse_semver(s: &str) -> Result<Self> {
-        if s.contains(['-', '+']) {
+    pub(crate) fn parse_stored_semver(s: &str) -> Result<Self> {
+        Self::parse_strict_semver(s).or_else(|_| Self::parse_semver(s))
+    }
+
+    pub(crate) fn parse_semver(s: &str) -> Result<Self> {
+        if let Some(suffix_index) = s.find(['-', '+']) {
+            let (core, suffix) = s.split_at(suffix_index);
+            if core.matches('.').count() == 3
+                && let Some((triplet, revision)) = core.rsplit_once('.')
+            {
+                let revision: u32 = revision.parse()?;
+                let mut version = Self::parse_strict_semver(&format!("{triplet}{suffix}"))?;
+                if let Self::Semver { full, .. } = &mut version {
+                    *full = Some(format!("{triplet}.{revision}{suffix}"));
+                }
+                return Ok(version);
+            }
             return Self::parse_strict_semver(s);
         }
 
         let parts: Vec<&str> = s.split('.').collect();
-        if parts.is_empty() || parts.len() > 3 {
+        if parts.is_empty() || parts.len() > 4 {
             bail!("Invalid version format");
         }
 
@@ -307,6 +341,16 @@ impl Version {
             .map_err(|_| anyhow::anyhow!("Invalid patch"))?
             .unwrap_or(0);
 
+        if let Some(revision) = parts.get(3) {
+            let revision: u32 = revision.parse()?;
+            return Ok(Self::Semver {
+                major,
+                minor,
+                patch,
+                is_prerelease: false,
+                full: Some(format!("{major}.{minor}.{patch}.{revision}")),
+            });
+        }
         Ok(Self::new(major, minor, patch, false))
     }
 
@@ -371,6 +415,12 @@ impl Version {
             }
 
             if patch_start != i {
+                if bytes.get(i) == Some(&b'.') && bytes.get(i + 1).is_some_and(u8::is_ascii_digit) {
+                    i += 1;
+                    while i < len && bytes[i].is_ascii_digit() {
+                        i += 1;
+                    }
+                }
                 return Some(s[major_start..i].to_string());
             }
         }
@@ -451,8 +501,20 @@ impl PartialOrd for Version {
                     full: b_full,
                 },
             ) => {
-                let core =
-                    (a_major, a_minor, a_patch, !a_pre).cmp(&(b_major, b_minor, b_patch, !b_pre));
+                let revision = |full: &Option<String>| {
+                    full.as_deref()
+                        .and_then(|value| value.split(['-', '+']).next())
+                        .and_then(|core| core.split('.').nth(3))
+                        .and_then(|value| value.parse::<u32>().ok())
+                        .unwrap_or(0)
+                };
+                let core = (a_major, a_minor, a_patch, revision(a_full), !a_pre).cmp(&(
+                    b_major,
+                    b_minor,
+                    b_patch,
+                    revision(b_full),
+                    !b_pre,
+                ));
 
                 if core != Ordering::Equal || !a_pre {
                     return Some(core);
@@ -589,7 +651,7 @@ impl<'de> Deserialize<'de> for Version {
         match VersionWire::deserialize(deserializer)? {
             VersionWire::Semver(value) => {
                 if let Some(full) = value.full {
-                    Self::parse_strict_semver(&full).map_err(serde::de::Error::custom)
+                    Self::parse_stored_semver(&full).map_err(serde::de::Error::custom)
                 } else {
                     Ok(Self::new(
                         value.major,
@@ -646,7 +708,7 @@ mod tests {
     fn parse_rejects_invalid_versions() {
         for invalid in [
             "",
-            "1.2.3.4",
+            "1.2.3.4.5",
             "v1.2.3",
             "1.a.3",
             "20240230-110809-5046fc22",
@@ -658,6 +720,22 @@ mod tests {
         }
     }
 
+    #[test]
+    fn release_tags_keep_prerelease_and_four_part_versions() {
+        let rc = Version::from_tag("cli-v2.0.0-rc.2").unwrap();
+        assert_eq!(rc.to_string(), "2.0.0-rc.2");
+        assert!(rc < Version::from_tag("v2.0.0").unwrap());
+        let four = Version::from_tag("release-2.0.0.10").unwrap();
+        assert!(four > Version::from_tag("v2.0.0.2").unwrap());
+        assert_eq!(
+            four,
+            serde_json::from_str(&serde_json::to_string(&four).unwrap()).unwrap()
+        );
+        let four_rc = Version::from_tag("release-2.0.0.10-rc.1").unwrap();
+        assert_eq!(four_rc.to_string(), "2.0.0.10-rc.1");
+        assert!(four_rc < four);
+        assert!(four_rc > Version::from_tag("v2.0.0.9").unwrap());
+    }
     #[test]
     fn extraction_prefers_semver_and_supports_datetime_wrappers() {
         assert_eq!(
