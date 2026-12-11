@@ -8,11 +8,12 @@
 - [ ] feat: add macOS desktop launcher support (low) #desktop #macos
       @created 2026-09-19 16:51
 
-- [ ] feat: execute-less appimage extracts (could add pb too)
-      @created 2026-12-11 05:55
-
 ## Completed
 
 - [x] fix: check direct and scraper updates using artifact metadata
       @created 2026-12-11 05:57
       @completed 2026-12-11 05:57
+
+- [x] fix: extract AppImages without execution and report progress
+      @created 2026-12-11 05:55
+      @completed 2026-12-11 14:15
