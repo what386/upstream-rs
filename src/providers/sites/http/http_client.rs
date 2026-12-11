@@ -3,6 +3,7 @@ use jiff::Timestamp;
 use reqwest::{Client, StatusCode, header};
 use std::{path::Path, time::Instant};
 
+use crate::models::provider::Asset;
 use crate::models::upstream::config::DownloadConfig;
 use crate::providers::shared::download_handler;
 
@@ -16,6 +17,28 @@ pub struct HttpAssetInfo {
     pub last_modified: Option<Timestamp>,
     pub etag: Option<String>,
     pub content_type: Option<String>,
+}
+
+impl HttpAssetInfo {
+    pub(super) fn into_asset(self, id: u64) -> Asset {
+        let etag = self.etag.map(|value| {
+            // Scope the validator to the representation URL without storing its query or credentials.
+            format!(
+                "{}:{}",
+                blake3::hash(self.download_url.as_bytes()),
+                blake3::hash(value.as_bytes())
+            )
+        });
+        let mut asset = Asset::new(
+            self.download_url,
+            id,
+            self.name,
+            self.size,
+            self.last_modified.unwrap_or(Timestamp::MIN),
+        );
+        asset.http_etag = etag;
+        asset
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -68,11 +91,10 @@ impl HttpClient {
     }
 
     fn parse_etag(value: Option<&header::HeaderValue>) -> Option<String> {
-        value
-            .and_then(|v| v.to_str().ok())
-            .map(str::trim)
-            .map(|s| s.trim_matches('"').to_string())
-            .filter(|s| !s.is_empty())
+        let value = value?.to_str().ok()?.trim();
+        let opaque = value.strip_prefix("W/").unwrap_or(value);
+        let tag = opaque.strip_prefix('"')?.strip_suffix('"')?;
+        (!tag.contains('"')).then(|| tag.to_owned())
     }
 
     pub fn new(download_config: DownloadConfig) -> Result<Self> {
@@ -180,6 +202,7 @@ impl HttpClient {
         &self,
         url_or_slug: &str,
         last_upgraded: Option<Timestamp>,
+        read_body: impl FnOnce(&str) -> bool,
     ) -> Result<ConditionalDocumentResult> {
         let started = Instant::now();
         let url = Self::normalize_url(url_or_slug);
@@ -206,17 +229,22 @@ impl HttpClient {
 
         let response_headers = response.headers().clone();
 
-        let body = response
-            .bytes()
-            .await
-            .context("Failed to read HTTP response body")?;
+        let body = if read_body(&content_type) {
+            response
+                .bytes()
+                .await
+                .context("Failed to read HTTP response body")?
+                .to_vec()
+        } else {
+            Vec::new()
+        };
 
         tracing::debug!(source = %crate::logging::source_url(&final_url), bytes = body.len(), elapsed_ms = started.elapsed().as_millis() as u64, "HTTP document fetched");
         Ok(ConditionalDocumentResult::Document(HttpDocument {
             url: final_url,
             content_type,
             headers: response_headers,
-            body: body.to_vec(),
+            body,
         }))
     }
 

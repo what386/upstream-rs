@@ -10,3 +10,9 @@
 
 - [ ] feat: execute-less appimage extracts (could add pb too)
       @created 2026-12-11 05:55
+
+## Completed
+
+- [x] fix: check direct and scraper updates using artifact metadata
+      @created 2026-12-11 05:57
+      @completed 2026-12-11 05:57

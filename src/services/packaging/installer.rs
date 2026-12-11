@@ -636,7 +636,7 @@ impl<'a> PackageInstaller<'a> {
             PackageProgressEvent::Phase(PackagePhase::InstallingPackage)
         );
 
-        package.record_release(release);
+        package.record_release_asset(release, asset);
         let package_provider = package.provider.clone();
 
         let installed_package = match package.filetype {

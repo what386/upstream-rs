@@ -491,7 +491,10 @@ fn write_package(tx: &Transaction<'_>, package: &Package) -> Result<()> {
         Version::Datetime { .. } => ("Datetime", Some(package.version.core_string())),
     };
 
-    let release_tag = package.installed_release_tag();
+    let release_tag = package
+        .release_tag
+        .clone()
+        .or_else(|| package.installed_release_tag());
     tx.execute(
         "INSERT INTO packages (
             id,

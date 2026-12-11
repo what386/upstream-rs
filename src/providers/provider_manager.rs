@@ -242,11 +242,28 @@ impl ProviderManager {
     }
 
     pub async fn check_for_updates(&self, package: &Package) -> Result<Option<Release>> {
-        if matches!(package.provider, Provider::Direct | Provider::WebScraper) {
+        if package.provider.is_http_download() {
             let resolved = self.resolve_provider(&package.provider, package.base_url.as_deref())?;
-            return resolved
-                .get_latest_release_since(&package.repo_slug, Some(package.last_upgraded))
-                .await;
+            let mut release = resolved.get_latest_release(&package.repo_slug).await?;
+            let asset = self.find_recommended_asset(&release, package)?;
+            return match package.http_update_available(&asset) {
+                Some(true) => {
+                    release.version =
+                        Version::from_filename(&asset.name).unwrap_or(Version::Unknown);
+                    Ok(Some(release))
+                }
+                Some(false) => Ok(None),
+                None => {
+                    let url = crate::logging::source_url(&package.repo_slug);
+                    eprintln!(
+                        "Warning: {}",
+                        crate::output::warning(format!(
+                            "Could not determine whether {url} changed. No comparable ETag, Last-Modified, or filename version. Assuming no update."
+                        ))
+                    );
+                    Ok(None)
+                }
+            };
         }
 
         self.get_latest_release(
@@ -256,7 +273,7 @@ impl ProviderManager {
             package.base_url.as_deref(),
         )
         .await
-        .map(Some)
+        .map(|release| package.is_update_available(&release).then_some(release))
     }
 
     pub fn is_nightly_release(tag: &str) -> bool {

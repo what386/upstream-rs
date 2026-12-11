@@ -45,16 +45,6 @@ impl WebScraperAdapter {
         Self { client }
     }
 
-    fn version_from_last_modified(dt: Timestamp) -> Version {
-        let dt = dt.to_zoned_datetime(jiff::tz::TimeZone::UTC);
-        Version::new(
-            dt.year() as u32,
-            dt.day_of_year() as u32,
-            dt.hour() as u32 * 3600 + dt.minute() as u32 * 60 + dt.second() as u32,
-            false,
-        )
-    }
-
     fn highest_version(versions: impl IntoIterator<Item = Version>) -> Option<Version> {
         versions
             .into_iter()
@@ -185,13 +175,10 @@ impl WebScraperAdapter {
     async fn validate_candidates(
         &self,
         candidates: Vec<Candidate>,
-        page_modified: Option<Timestamp>,
-        page_etag: Option<String>,
         probe_timeout: Duration,
     ) -> Vec<(Candidate, HttpAssetInfo)> {
         let mut validated = stream::iter(candidates.into_iter().enumerate())
             .map(|(index, candidate)| {
-                let page_etag = page_etag.clone();
                 async move {
                     // One deadline covers HEAD, redirects and any GET fallback.
                     let info = tokio::time::timeout(
@@ -207,15 +194,6 @@ impl WebScraperAdapter {
                     }) || parse_filetype(&info.name) == Filetype::Checksum
                     {
                         return None;
-                    }
-
-                    let mut info = info;
-                    if info.last_modified.is_none() {
-                        info.last_modified = page_modified;
-                    }
-
-                    if info.etag.is_none() {
-                        info.etag = page_etag;
                     }
 
                     Some((index, candidate, info))
@@ -379,10 +357,11 @@ impl WebScraperAdapter {
         slug: &str,
         last_upgraded: Option<Timestamp>,
     ) -> Result<Option<Release>> {
+        let is_html = |kind: &str| kind.contains("text/html") || kind.contains("application/xhtml");
         let document = tokio::time::timeout(
             PAGE_TIMEOUT,
             self.client
-                .fetch_document_if_modified_since(slug, last_upgraded),
+                .fetch_document_if_modified_since(slug, last_upgraded, is_html),
         )
         .await
         .with_context(|| format!("Timed out fetching download page '{slug}'"))??;
@@ -391,11 +370,9 @@ impl WebScraperAdapter {
             return Ok(None);
         };
 
-        if !document.content_type.contains("text/html")
-            && !document.content_type.contains("application/xhtml")
-        {
+        if !is_html(&document.content_type) {
             let info = HttpClient::asset_info(&document.url, &document.headers);
-            return Ok(Some(Self::release_from_infos(vec![info], last_upgraded)));
+            return Ok(Some(Self::release_from_infos(vec![info])));
         }
 
         let base = reqwest::Url::parse(&document.url)
@@ -411,47 +388,28 @@ impl WebScraperAdapter {
             bail!("No download links found on '{}'", document.url);
         }
 
-        let page_modified = document
-            .headers
-            .get(reqwest::header::LAST_MODIFIED)
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| {
-                jiff::fmt::rfc2822::DateTimeParser::new()
-                    .parse_timestamp(value)
-                    .ok()
-            });
-
-        let page_etag = document
-            .headers
-            .get(reqwest::header::ETAG)
-            .and_then(|value| value.to_str().ok())
-            .map(|value| value.trim_matches('"').to_string());
-
-        let infos = Self::select_latest(
-            self.validate_candidates(candidates, page_modified, page_etag, PROBE_TIMEOUT)
-                .await,
-        );
+        let infos = Self::select_latest(self.validate_candidates(candidates, PROBE_TIMEOUT).await);
 
         if infos.is_empty() {
             bail!("No downloadable assets found on '{}'", document.url);
         }
 
-        Ok(Some(Self::release_from_infos(infos, last_upgraded)))
+        Ok(Some(Self::release_from_infos(infos)))
     }
 
-    fn release_from_infos(infos: Vec<HttpAssetInfo>, last_upgraded: Option<Timestamp>) -> Release {
+    fn release_from_infos(infos: Vec<HttpAssetInfo>) -> Release {
         let published_at = infos
             .iter()
             .filter_map(|info| info.last_modified)
             .max()
-            .unwrap_or_else(|| last_upgraded.unwrap_or_else(Timestamp::now));
+            .unwrap_or(Timestamp::MIN);
 
         let version = Self::highest_version(
             infos
                 .iter()
                 .filter_map(|info| Version::from_filename(&info.name).ok()),
         )
-        .unwrap_or_else(|| Self::version_from_last_modified(published_at));
+        .unwrap_or(Version::Unknown);
 
         let name = if infos.len() == 1 {
             infos[0].name.clone()
@@ -469,15 +427,7 @@ impl WebScraperAdapter {
             assets: infos
                 .into_iter()
                 .enumerate()
-                .map(|(index, info)| {
-                    Asset::new(
-                        info.download_url,
-                        (index + 1) as u64,
-                        info.name,
-                        info.size,
-                        info.last_modified.unwrap_or(published_at),
-                    )
-                })
+                .map(|(index, info)| info.into_asset((index + 1) as u64))
                 .collect(),
             version,
             published_at,

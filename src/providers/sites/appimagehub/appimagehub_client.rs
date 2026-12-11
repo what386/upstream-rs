@@ -127,7 +127,7 @@ impl AppImageHubClient {
     async fn get_json(&self, url: &Url) -> Result<Value> {
         let ConditionalDocumentResult::Document(document) = self
             .client
-            .fetch_document_if_modified_since(url.as_str(), None)
+            .fetch_document_if_modified_since(url.as_str(), None, |_| true)
             .await?
         else {
             bail!("Unexpected not-modified response from AppImageHub")

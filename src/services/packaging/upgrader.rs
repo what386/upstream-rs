@@ -144,15 +144,10 @@ impl<'a> PackageUpgrader<'a> {
         staged.install_path = None;
         staged.executables.clear();
         staged.icon_path = None;
-        staged.version = release.version.clone();
-        staged.record_release(release);
+        staged.record_release_asset(release, asset);
+        let version = staged.version.clone();
         let installed = installer
-            .install_local_artifact_files(
-                staged,
-                updated.path(),
-                release.version.clone(),
-                message_callback,
-            )
+            .install_local_artifact_files(staged, updated.path(), version, message_callback)
             .context("Failed to install zsync-updated artifact")?;
 
         let provider = installed.provider.clone();
@@ -256,10 +251,6 @@ impl<'a> PackageUpgrader<'a> {
         let Some(release) = release else {
             return Ok(None);
         };
-
-        if !force && !package.is_update_available(&release) {
-            return Ok(None);
-        }
 
         let disk_impact = if package.install_type == InstallType::Build {
             DiskImpact::unknown()

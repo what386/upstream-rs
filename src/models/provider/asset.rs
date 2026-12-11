@@ -27,6 +27,7 @@ pub struct Asset {
     pub size: u64,
     pub expected_sha256: Option<String>,
     pub(crate) dotslash_checksum: Option<DotSlashChecksum>,
+    pub(crate) http_etag: Option<String>,
     pub created_at: Timestamp,
 
     // computed from name
@@ -70,6 +71,7 @@ impl Asset {
             size,
             expected_sha256: None,
             dotslash_checksum: None,
+            http_etag: None,
             created_at,
             filetype,
             target_os: os,

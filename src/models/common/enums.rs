@@ -92,6 +92,10 @@ pub enum Provider {
 }
 
 impl Provider {
+    pub(crate) fn is_http_download(&self) -> bool {
+        matches!(self, Self::Direct | Self::WebScraper)
+    }
+
     pub fn can_build(&self) -> bool {
         self.is_forge() || *self == Self::CratesIo
     }

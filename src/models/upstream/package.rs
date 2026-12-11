@@ -1,13 +1,29 @@
 use jiff::Timestamp;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use std::path::PathBuf;
 
 use crate::models::common::{
     enums::{Channel, Filetype, Provider},
     version::{Version, VersionTagTemplate},
 };
-use crate::models::provider::Release;
+use crate::models::provider::{Asset, Release};
 use crate::providers::pattern_matcher::PatternTable;
+
+const HTTP_RELEASE_TAG_PREFIX: &str = "http:";
+
+fn serialize_release_tag<S: Serializer>(
+    tag: &Option<String>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    if tag
+        .as_deref()
+        .is_some_and(|tag| tag.starts_with(HTTP_RELEASE_TAG_PREFIX))
+    {
+        serializer.serialize_none()
+    } else {
+        tag.serialize(serializer)
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum InstallType {
@@ -34,7 +50,8 @@ pub struct Package {
 
     pub filetype: Filetype,
     pub version: Version,
-    #[serde(default)]
+    /// Exact release tag, or an internal marker with an optional HTTP ETag fingerprint.
+    #[serde(default, serialize_with = "serialize_release_tag")]
     pub release_tag: Option<String>,
     #[serde(default)]
     pub release_published_at: Option<Timestamp>,
@@ -184,9 +201,69 @@ impl Package {
     }
 
     pub fn installed_release_tag(&self) -> Option<String> {
+        if self.provider.is_http_download() {
+            return None;
+        }
         self.release_tag
             .clone()
             .or_else(|| self.version_tag_from_template())
+    }
+
+    pub(crate) fn record_release_asset(&mut self, release: &Release, asset: &Asset) {
+        self.record_release(release);
+        if self.provider.is_http_download() {
+            self.version = Version::from_filename(&asset.name).unwrap_or(Version::Unknown);
+            self.release_tag = Some(format!(
+                "{HTTP_RELEASE_TAG_PREFIX}{}",
+                asset.http_etag.as_deref().unwrap_or("")
+            ));
+            self.release_published_at =
+                (asset.created_at != Timestamp::MIN).then_some(asset.created_at);
+        }
+    }
+
+    pub(crate) fn http_update_available(&self, asset: &Asset) -> Option<bool> {
+        let installed_etag = self
+            .release_tag
+            .as_deref()
+            .and_then(|tag| tag.strip_prefix(HTTP_RELEASE_TAG_PREFIX));
+        // Older HTTP packages encoded a modification date as year.day-of-year.second-of-day.
+        let legacy_timestamp = installed_etag.is_none()
+            && self.version.full_semver().is_none()
+            && self
+                .version
+                .semver_components()
+                .is_some_and(|(year, day, seconds, _)| {
+                    year >= 1970 && (1..=366).contains(&day) && seconds < 86_400
+                });
+        let version_order = if !legacy_timestamp && !self.version.is_unknown() {
+            Version::from_filename(&asset.name)
+                .ok()
+                .and_then(|version| version.partial_cmp(&self.version))
+        } else {
+            None
+        };
+        match version_order {
+            Some(std::cmp::Ordering::Greater) => return Some(true),
+            Some(std::cmp::Ordering::Less) => return Some(false),
+            _ => {}
+        }
+
+        if let Some((resource, etag)) = installed_etag.and_then(|tag| tag.split_once(':'))
+            && let Some((candidate_resource, candidate_etag)) =
+                asset.http_etag.as_deref().and_then(|s| s.split_once(':'))
+            && resource == candidate_resource
+        {
+            return Some(etag != candidate_etag);
+        }
+
+        if let Some(installed) = self.release_published_at
+            && asset.created_at != Timestamp::MIN
+        {
+            return Some(asset.created_at > installed);
+        }
+
+        version_order.map(|_| false)
     }
 
     pub fn version_tag_from_template(&self) -> Option<String> {
@@ -238,7 +315,7 @@ mod tests {
             Version,
             enums::{Channel, Filetype, Provider},
         },
-        provider::Release,
+        provider::{Asset, Release},
     };
     use crate::providers::pattern_matcher::PatternTable;
     use jiff::{SignedDuration, Timestamp};
@@ -416,6 +493,49 @@ mod tests {
         assert_eq!(package.release_tag.as_deref(), Some("rust-v1.2.3"));
         assert_eq!(package.release_published_at, Some(release.published_at));
         assert!(package.version_tag_template.is_none());
+    }
+
+    #[test]
+    fn http_updates_compare_artifact_metadata_and_filename_versions() {
+        let mut package = update_test_package(Version::Unknown, Channel::Stable);
+        package.provider = Provider::WebScraper;
+        let release = update_test_release(Version::Unknown, SignedDuration::from_hours(24));
+        let mut asset = Asset::new(
+            "https://example.test/tool.bin".into(),
+            1,
+            "tool.bin".into(),
+            8,
+            Timestamp::MIN,
+        );
+
+        package.record_release_asset(&release, &asset);
+        assert_eq!(package.http_update_available(&asset), None);
+        assert_eq!(package.release_published_at, None);
+
+        asset.http_etag = Some("resource:old".into());
+        package.record_release_asset(&release, &asset);
+        assert_eq!(package.http_update_available(&asset), Some(false));
+        assert_eq!(package.installed_release_tag(), None);
+        assert!(serde_json::to_value(&package).unwrap()["release_tag"].is_null());
+
+        asset.http_etag = Some("resource:new".into());
+        assert_eq!(package.http_update_available(&asset), Some(true));
+        asset.http_etag = Some("another-resource:new".into());
+        assert_eq!(package.http_update_available(&asset), None);
+
+        asset.http_etag = None;
+        asset.created_at = release.published_at;
+        package.record_release_asset(&release, &asset);
+        assert_eq!(package.http_update_available(&asset), Some(false));
+        asset.created_at += SignedDuration::from_secs(1);
+        assert_eq!(package.http_update_available(&asset), Some(true));
+
+        asset.created_at = Timestamp::MIN;
+        asset.name = "tool-1.0.0.bin".into();
+        package.record_release_asset(&release, &asset);
+        assert_eq!(package.http_update_available(&asset), Some(false));
+        asset.name = "tool-2.0.0.bin".into();
+        assert_eq!(package.http_update_available(&asset), Some(true));
     }
 
     #[test]

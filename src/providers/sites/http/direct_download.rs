@@ -17,14 +17,6 @@ impl DirectAdapter {
         Version::from_filename(filename).ok()
     }
 
-    fn version_from_last_modified(dt: Timestamp) -> Version {
-        let dt = dt.to_zoned_datetime(jiff::tz::TimeZone::UTC);
-        let major = dt.year() as u32;
-        let minor = dt.day_of_year() as u32;
-        let patch = dt.hour() as u32 * 3600 + dt.minute() as u32 * 60 + dt.second() as u32;
-        Version::new(major, minor, patch, false)
-    }
-
     pub fn new(client: HttpClient) -> Self {
         Self { client }
     }
@@ -68,32 +60,15 @@ impl DirectAdapter {
             ConditionalProbeResult::Asset(info) => info,
         };
 
-        let published_at = info
-            .last_modified
-            .unwrap_or_else(|| last_upgraded.unwrap_or_else(Timestamp::now));
-
-        let version = Self::parse_version_from_filename(&info.name)
-            .or_else(|| info.last_modified.map(Self::version_from_last_modified))
-            .unwrap_or_else(|| Version::new(0, 0, 0, false));
-
-        let asset = Asset::new(
-            info.download_url,
-            1,
-            info.name.clone(),
-            info.size,
-            published_at,
-        );
-
-        let release_name = if let Some(etag) = info.etag {
-            format!("{} [{}]", info.name, etag)
-        } else {
-            info.name
-        };
+        let version = Self::parse_version_from_filename(&info.name).unwrap_or(Version::Unknown);
+        let name = info.name.clone();
+        let asset = info.into_asset(1);
+        let published_at = asset.created_at;
 
         Ok(Some(Release {
             id: 1,
             tag: "direct".to_string(),
-            name: release_name,
+            name,
             body: "Direct HTTP asset".to_string(),
             is_draft: false,
             is_prerelease: false,

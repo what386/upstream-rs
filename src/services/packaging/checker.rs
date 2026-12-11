@@ -72,10 +72,6 @@ impl<'a> PackageChecker<'a> {
             return Ok(None);
         };
 
-        if !package.is_update_available(&latest_release) {
-            return Ok(None);
-        }
-
         Ok(Some((
             package.version.to_string(),
             latest_release.version.to_string(),

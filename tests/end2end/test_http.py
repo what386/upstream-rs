@@ -235,6 +235,59 @@ class HttpTests(unittest.TestCase):
                 self.assertEqual(fields["provider"].lower(), "gitea")
                 self.assertIn("503", fields["error"])
 
+    def test_http_updates_follow_the_artifact_and_warn_without_validators(self) -> None:
+        for provider in ("direct", "scraper"):
+            with self.subTest(provider=provider):
+                name = f"{provider}-tool.bin"
+                artifact = f"/artifacts/{name}"
+                page = f"/{provider}-downloads.html"
+
+                def serve(payload: str, etag: str | None, page_note: str = "", *, fail_download: bool = False) -> None:
+                    headers = {} if etag is None else {"ETag": etag}
+                    failures = [self.route(artifact, method="GET", status=503)] if fail_download else []
+                    self.server.routes(
+                        *failures,
+                        self.route(artifact, body=payload, headers=headers, content_type="application/octet-stream"),
+                        self.route(
+                            page, content_type="text/html",
+                            headers={"Last-Modified": "Thu, 01 Jan 2026 00:00:00 GMT"},
+                            body=f'<a href="{artifact}" download>Download</a>{page_note}',
+                        ),
+                    )
+
+                serve("old payload", '"old"')
+                source = self.server.base_url + (artifact if provider == "direct" else page)
+                self.install(source, "--provider", provider)
+                installed = package_from_list(name if provider == "direct" else page.lstrip("/"))
+                package_id = installed["id"]
+                self.assertIsNone(installed["release_tag"])
+
+                serve("old payload", '"old"', "Page edited")
+                checks = run_upstream_json("upgrade", package_id, "--check")
+                self.assertEqual(checks[0]["state"], "up_to_date")
+
+                serve("new payload", '"new"', "Page edited")
+                checks = run_upstream_json("upgrade", package_id, "--check")
+                self.assertEqual(checks[0]["state"], "update_available")
+                serve("new payload", '"new"', "Page edited", fail_download=True)
+                failed = run_upstream_result("upgrade", package_id, "--yes", "--trust", "none")
+                self.assertIn("0 upgraded, 1 failed", failed.stdout)
+                self.assertEqual(package_path(package_from_list(package_id)).read_bytes(), b"old payload")
+
+                serve("new payload", '"new"', "Page edited")
+                run_upstream("upgrade", package_id, "--yes", "--trust", "none")
+                self.assertEqual(package_path(package_from_list(package_id)).read_bytes(), b"new payload")
+                checks = run_upstream_json("upgrade", package_id, "--check")
+                self.assertEqual(checks[0]["state"], "up_to_date")
+
+                serve("new payload", None, "Page edited again")
+                before = len(self.server.requests())
+                result = run_upstream("upgrade", package_id, "--check", "--json")
+                self.assertEqual(json.loads(result.stdout)[0]["state"], "up_to_date")
+                self.assertIn("Assuming no update", result.stderr)
+                requests = self.server.requests()[before:]
+                self.assertFalse(any(r["method"] == "GET" and r["path"] == artifact for r in requests))
+
     def test_download_parallel_ranges_and_ignored_range_fallback(self) -> None:
         run_upstream("config", "set", "download.low_threshold_mb=0", "download.high_threshold_mb=0",
                      "download.low_threads=2", "download.high_threads=4")
