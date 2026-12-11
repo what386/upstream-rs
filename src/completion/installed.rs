@@ -13,11 +13,7 @@ pub fn package_names(
     startup: &CompletionStartup,
 ) -> Result<Vec<CompletionCandidate>> {
     let prefix = request.current_word().to_ascii_lowercase();
-    let Some(database) = startup.package_database()? else {
-        return Ok(Vec::new());
-    };
-
-    let packages = database.list_packages()?;
+    let packages = startup.installed_packages()?;
     let package_names = packages
         .iter()
         .map(|package| {
@@ -71,12 +67,8 @@ pub fn executable_aliases(
     startup: &CompletionStartup,
 ) -> Result<Vec<CompletionCandidate>> {
     let prefix = request.current_word().to_ascii_lowercase();
-    let Some(database) = startup.package_database()? else {
-        return Ok(Vec::new());
-    };
-
-    let mut values = database
-        .list_packages()?
+    let mut values = startup
+        .installed_packages()?
         .into_iter()
         .flat_map(|package| {
             package

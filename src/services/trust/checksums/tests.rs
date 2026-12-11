@@ -1,6 +1,6 @@
 use super::{
     ChecksumEntry, ChecksumVerificationResult, ChecksumVerifier,
-    assets::find_checksum_asset,
+    assets::checksum_assets,
     hashing::{verify_checksum_async, verify_checksum_with_progress},
     manifest::parse_checksums,
     matrix::{looks_like_matrix_manifest, parse_matrix_checksums},
@@ -285,8 +285,7 @@ fn find_checksum_asset_prefers_asset_specific_files_then_common_names() {
 
     let release = release_with_assets(assets);
 
-    let selected =
-        find_checksum_asset(&release, "tool.tar.gz").expect("must select checksum asset");
+    let selected = checksum_assets(&release, "tool.tar.gz")[0].0;
 
     assert_eq!(selected.name, "tool.tar.gz.sha256");
 }
@@ -312,8 +311,74 @@ fn find_checksum_asset_prefers_checksums_bsd_over_generic_checksums() {
 
     let release = release_with_assets(assets);
 
-    let selected =
-        find_checksum_asset(&release, "tool.tar.gz").expect("must select checksum asset");
+    let selected = checksum_assets(&release, "tool.tar.gz")[0].0;
 
     assert_eq!(selected.name, "checksums-bsd");
+}
+
+#[test]
+fn checksum_candidates_ignore_unrelated_sidecars_and_require_names_in_manifests() {
+    let release = release_with_assets(
+        ["other-checksums.tar.gz.sha256", "checksums-linux.txt"]
+            .into_iter()
+            .map(|name| Asset::new(String::new(), 0, name.into(), 0, Timestamp::now()))
+            .collect(),
+    );
+    let candidates = checksum_assets(&release, "tool.tar.gz");
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].0.name, "checksums-linux.txt");
+    assert!(!candidates[0].1);
+    let digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    let bare = parse_checksums(digest);
+    assert!(super::matching_entry(&bare, "tool.tar.gz", false).is_none());
+    assert!(super::matching_entry(&bare, "tool.tar.gz", true).is_some());
+    let manifest = parse_checksums(&format!("{digest}  dist/tool.tar.gz"));
+    assert!(super::matching_entry(&manifest, "tool.tar.gz", false).is_some());
+}
+
+#[tokio::test]
+async fn verifies_dotslash_size_and_digests() {
+    use crate::models::provider::asset::{DotSlashChecksum, DotSlashHash};
+
+    let root = temp_root("dotslash-integrity");
+    fs::create_dir_all(&root).unwrap();
+    let path = root.join("tool");
+
+    for (hash, digest) in [
+        (
+            DotSlashHash::Sha256,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        ),
+        (
+            DotSlashHash::Blake3,
+            "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85",
+        ),
+    ] {
+        let mut asset = Asset::new(String::new(), 0, "tool".into(), 3, Timestamp::now());
+        asset.dotslash_checksum = Some(DotSlashChecksum {
+            hash,
+            digest: digest.into(),
+        });
+        fs::write(&path, b"abc").unwrap();
+        super::verify_downloaded_asset(&asset, &path).await.unwrap();
+
+        fs::write(&path, b"abcd").unwrap();
+        let error = super::verify_downloaded_asset(&asset, &path)
+            .await
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("DotSlash size mismatch"),
+            "{error}"
+        );
+
+        fs::write(&path, b"def").unwrap();
+        let error = super::verify_downloaded_asset(&asset, &path)
+            .await
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("DotSlash digest mismatch"),
+            "{error}"
+        );
+    }
+    cleanup(&root).unwrap();
 }

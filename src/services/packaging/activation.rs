@@ -1695,11 +1695,11 @@ mod tests {
                 .is_some()
         );
 
-        #[cfg(windows)]
-        assert!(paths.state.symlinks_dir.join("tool.exe").exists());
-
-        #[cfg(not(windows))]
-        assert!(paths.state.symlinks_dir.join("tool").exists());
+        let runtime_name = if cfg!(windows) { "tool.exe" } else { "tool" };
+        assert_eq!(
+            fs::read(paths.state.symlinks_dir.join(runtime_name)).expect("read runtime link"),
+            b"new binary"
+        );
 
         fs::remove_dir_all(root).expect("cleanup");
     }

@@ -49,10 +49,6 @@ fn format_prompt(prompt: impl fmt::Display, suffix: &str) -> String {
 }
 
 fn confirm_impl(prompt: impl fmt::Display, default_yes: bool) -> anyhow::Result<bool> {
-    if assume_yes() {
-        return Ok(true);
-    }
-
     if !io::stdin().is_terminal() {
         anyhow::bail!(
             "Confirmation required for non-interactive input. Re-run with --yes to continue."
@@ -74,11 +70,15 @@ fn confirm_impl(prompt: impl fmt::Display, default_yes: bool) -> anyhow::Result<
 }
 
 pub fn confirm_or_cancel(prompt: impl fmt::Display, default_yes: bool) -> anyhow::Result<()> {
-    if with_progress_suspended(|| confirm_impl(prompt, default_yes))? {
+    if assume_yes() || with_progress_suspended(|| confirm_impl(prompt, default_yes))? {
         return Ok(());
     }
 
     anyhow::bail!("Cancelled")
+}
+
+pub(crate) fn confirm_explicitly(prompt: impl fmt::Display) -> anyhow::Result<bool> {
+    with_progress_suspended(|| confirm_impl(prompt, false))
 }
 
 pub fn prompt_text(prompt: impl fmt::Display, default: Option<&str>) -> anyhow::Result<String> {

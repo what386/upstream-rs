@@ -1,10 +1,11 @@
 use super::{ChecksumEntry, HashAlgo};
 use crate::application::cancellation;
+use crate::models::provider::{Asset, asset::DotSlashHash};
 use anyhow::{Context, Result, anyhow};
 use std::{fs, path::Path};
 
 /// Verify an expected registry digest using the normal streaming checksum implementation.
-pub(crate) fn verify_expected_sha256(path: &Path, digest: &str) -> Result<()> {
+fn verify_expected_sha256(path: &Path, digest: &str) -> Result<()> {
     anyhow::ensure!(
         digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()),
         "Invalid expected SHA-256 checksum"
@@ -22,6 +23,35 @@ pub(crate) fn verify_expected_sha256(path: &Path, digest: &str) -> Result<()> {
         path.display()
     );
 
+    Ok(())
+}
+
+pub(crate) async fn verify_downloaded_asset(asset: &Asset, path: &Path) -> Result<()> {
+    if let Some(expected) = &asset.expected_sha256 {
+        verify_expected_sha256(path, expected)?;
+    }
+    if let Some(expected) = &asset.dotslash_checksum {
+        let actual_size = fs::metadata(path)?.len();
+        anyhow::ensure!(
+            actual_size == asset.size,
+            "DotSlash size mismatch for '{}': expected {} bytes, got {actual_size}",
+            asset.name,
+            asset.size
+        );
+        let entry = ChecksumEntry {
+            algo: match expected.hash {
+                DotSlashHash::Sha256 => HashAlgo::Sha256,
+                DotSlashHash::Blake3 => HashAlgo::Blake3,
+            },
+            filename: asset.name.clone(),
+            digest: expected.digest.clone(),
+        };
+        anyhow::ensure!(
+            verify_checksum_async(path, &entry, &mut None::<fn(u64, u64)>).await?,
+            "DotSlash digest mismatch for '{}'",
+            asset.name
+        );
+    }
     Ok(())
 }
 
@@ -107,44 +137,42 @@ where
     let mut buffer = [0u8; 8192]; // 8KB buffer
     let mut checked = 0;
 
+    let mut stream = |update: &mut dyn FnMut(&[u8])| -> Result<()> {
+        loop {
+            cancellation::check()?;
+            let n = reader.read(&mut buffer)?;
+            if n == 0 {
+                break;
+            }
+            checked += n as u64;
+            progress(checked, total);
+            update(&buffer[..n]);
+        }
+        Ok(())
+    };
+
+    use sha2::Digest;
     let computed_digest = match checksum.algo {
         HashAlgo::Sha256 => {
-            use sha2::Digest;
             let mut hasher = sha2::Sha256::new();
-            loop {
-                cancellation::check()?;
-                let n = reader.read(&mut buffer)?;
-                if n == 0 {
-                    break;
-                }
-
-                checked += n as u64;
-                progress(checked, total);
-                hasher.update(&buffer[..n]);
-            }
-
+            stream(&mut |bytes| hasher.update(bytes))?;
             let digest = hasher.finalize();
             bytes_to_lower_hex(digest.as_ref())
         }
         HashAlgo::Sha512 => {
-            use sha2::Digest;
             let mut hasher = sha2::Sha512::new();
-            loop {
-                cancellation::check()?;
-                let n = reader.read(&mut buffer)?;
-                if n == 0 {
-                    break;
-                }
-
-                checked += n as u64;
-                progress(checked, total);
-                hasher.update(&buffer[..n]);
-            }
-
+            stream(&mut |bytes| hasher.update(bytes))?;
             let digest = hasher.finalize();
             bytes_to_lower_hex(digest.as_ref())
         }
+        HashAlgo::Blake3 => {
+            let mut hasher = blake3::Hasher::new();
+            stream(&mut |bytes| {
+                hasher.update(bytes);
+            })?;
+            hasher.finalize().to_hex().to_string()
+        }
     };
 
-    Ok(computed_digest.to_lowercase() == checksum.digest.to_lowercase())
+    Ok(computed_digest.eq_ignore_ascii_case(&checksum.digest))
 }

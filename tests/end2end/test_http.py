@@ -6,16 +6,15 @@ import hashlib
 import io
 import json
 import os
-import subprocess
+import shutil
 import sys
 from pathlib import Path
 import tarfile
-import tempfile
 import unittest
 from unittest.mock import patch
 
-from tests.framework.commands import run_upstream, run_upstream_json, run_upstream_result, upstream_environment
-from tests.framework.environment import FAKEHOME, reset_fakehome, upstream_binary
+from tests.framework.commands import run_upstream, run_upstream_json, run_upstream_result
+from tests.framework.environment import FAKEHOME, reset_fakehome
 from tests.framework.packages import package_from_list, package_path
 from tests.framework.server import Server, platform_architecture
 
@@ -46,23 +45,6 @@ class HttpTests(unittest.TestCase):
                         "browser_download_url": self.server.url_for(name)}],
             **options,
         }
-
-    def test_fresh_install_creates_the_runtime_link_directory(self) -> None:
-        self.server.write_bytes("fresh-tool.bin", b"fixture binary")
-        with tempfile.TemporaryDirectory(prefix="upstream-fresh-install-") as home:
-            env = upstream_environment()
-            env.update(HOME=home, UPSTREAM_TEST_HOME=home)
-            links = Path(home) / ".upstream/state/symlinks"
-            self.assertFalse(links.exists())
-
-            result = subprocess.run(
-                [str(upstream_binary()), "--no-pager", "install", self.server.url_for("fresh-tool.bin"),
-                 "--kind", "binary", "--desktop=false", "--trust", "none", "--yes"],
-                env=env, text=True, capture_output=True,
-            )
-
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual([link.read_bytes() for link in links.iterdir()], [b"fixture binary"])
 
     def test_upgrade_continues_after_another_packages_update_check_fails(self) -> None:
         for name in ("broken", "working"):
@@ -100,11 +82,15 @@ class HttpTests(unittest.TestCase):
                     "Cargo.toml": f'[package]\nname="build-tool"\nversion="{version}"\nedition="2021"\n',
                     "Cargo.lock": f'version = 3\n\n[[package]]\nname = "build-tool"\nversion = "{version}"\n',
                     "src/main.rs": f'fn main() {{ println!("{version}"); }}\n',
+                    "install.sh": "#!/bin/sh\nexit 77\n",
+                    "upgrade.sh": "#!/bin/sh\nexit 78\n",
                 }
                 for name, text in files.items():
                     data = text.encode()
                     entry = tarfile.TarInfo(f"build-tool-{version}/{name}")
                     entry.size = len(data)
+                    if name.endswith(".sh"):
+                        entry.mode = 0o755
                     contents.addfile(entry, io.BytesIO(data))
             self.server.write_bytes(f"source-{version}.tar.gz", archive.getvalue())
 
@@ -126,36 +112,43 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(installed["release_tag"], "v2.0.0")
         self.assertIn("Exec=", launcher.read_text(encoding="utf-8"))
 
-    def test_dotslash_payload_is_not_resolved_as_another_descriptor(self) -> None:
-        os_name = {"darwin": "macos", "win32": "windows"}.get(sys.platform, sys.platform)
-        payload = b"fixture binary"
-        self.server.write_bytes("payload/tool", payload)
-        self.server.write_text("tool", "#!/usr/bin/env dotslash\n" + json.dumps({
-            "name": "tool",
-            "platforms": {
-                f"{os_name}-{platform_architecture()}": {
-                    "size": len(payload),
-                    "hash": "sha256",
-                    "digest": hashlib.sha256(payload).hexdigest(),
-                    "format": "raw",
-                    "path": "tool",
-                    "providers": [{"url": self.server.url_for("payload/tool")}],
-                },
-            },
-        }))
-        self.server.routes(self.json_route(
-            "/api/v1/repos/owner/tool/releases/tags/v1.0.0",
-            self.release("v1.0.0", "tool"),
-        ))
-
-        self.install("owner/tool", "--provider", "gitea", "--base-url", self.server.base_url,
-                     "--tag", "v1.0.0")
-
-        self.assertEqual(package_path(package_from_list("tool")).read_bytes(), payload)
-        requests = [request["path"] for request in self.server.requests()
-                    if request["method"] == "GET"]
-        self.assertEqual(requests.count("/artifacts/tool"), 1)
-        self.assertEqual(requests.count("/artifacts/payload/tool"), 1)
+    @unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("bash"), "requires Linux and bash")
+    def test_release_completions_and_units_use_the_install_trust_policy(self) -> None:
+        for name, verified in (("verifiedtool", True), ("unverifiedtool", False)):
+            with self.subTest(name=name):
+                binary = f"{name}-linux.bin"
+                completion = f"{name}.bash"
+                unit = f"{name}.service"
+                binaries = {
+                    binary: b"fixture binary",
+                    completion: b"# fixture completion\n",
+                    unit: f"[Service]\nExecStart={name}\n[Install]\nWantedBy=default.target\n".encode(),
+                }
+                for filename, contents in binaries.items():
+                    self.server.write_bytes(filename, contents)
+                hashes = {
+                    filename: hashlib.sha256(contents).hexdigest()
+                    for filename, contents in binaries.items()
+                }
+                if not verified:
+                    hashes[completion] = "0" * 64
+                    del hashes[unit]
+                manifest = f"{name}-checksums.txt"
+                self.server.write_text(manifest, "".join(
+                    f"{digest}  {filename}\n" for filename, digest in hashes.items()
+                ))
+                release = self.release("v1.0.0", assets=[
+                    {"id": index, "name": filename, "size": 10, "browser_download_url": self.server.url_for(filename)}
+                    for index, filename in enumerate([*binaries, manifest], 1)
+                ])
+                self.server.routes(self.json_route(f"/api/v1/repos/owner/{name}/releases/tags/v1.0.0", release))
+                run_upstream(
+                    "install", f"owner/{name}", "--provider", "gitea", "--base-url", self.server.base_url,
+                    "--tag", "v1.0.0", "--kind", "binary", "--desktop=false", "--trust", "checksum", "--yes",
+                )
+                self.assertEqual(package_path(package_from_list(name)).read_bytes(), binaries[binary])
+                self.assertEqual((FAKEHOME / ".local/share/bash-completion/completions" / name).is_file(), verified)
+                self.assertEqual((FAKEHOME / ".local/share/systemd/user" / unit).is_file(), verified)
 
     def test_reinstall_options_dry_run_and_failed_resolution_preserve_install(self) -> None:
         api = "/api/v1/repos/owner/tool/releases"

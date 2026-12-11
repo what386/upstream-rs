@@ -538,12 +538,8 @@ impl ProviderManager {
             .download_asset(asset, &download_filepath, callback)
             .await?;
 
-        if let Some(expected) = asset.expected_sha256.as_deref() {
-            crate::services::trust::checksums::verify_expected_sha256(
-                &download_filepath,
-                expected,
-            )?;
-        }
+        crate::services::trust::checksums::verify_downloaded_asset(asset, &download_filepath)
+            .await?;
 
         Ok(download_filepath)
     }

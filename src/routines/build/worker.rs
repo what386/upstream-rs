@@ -116,19 +116,15 @@ impl<'a> BuildWorker<'a> {
             }
         };
 
-        if scripts::script_for(request.script_action, &source.workspace_path).is_some() {
-            cancellation::check()?;
-            Self::emit_status(line_callback, "Running build scripts ...");
-            let build_script_callback = line_callback
-                .as_mut()
-                .map(|callback| callback as &mut dyn FnMut(&str));
-
-            scripts::run_build_script(
-                request.script_action,
-                &source.workspace_path,
-                build_script_callback,
-            )?;
-        }
+        cancellation::check()?;
+        let build_script_callback = line_callback
+            .as_mut()
+            .map(|callback| callback as &mut dyn FnMut(&str));
+        scripts::run_build_script(
+            request.script_action,
+            &source.workspace_path,
+            build_script_callback,
+        )?;
 
         Self::emit_status(line_callback, "Staging built artifact ...");
         cancellation::check()?;

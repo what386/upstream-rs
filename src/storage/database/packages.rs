@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
 
 use crate::models::common::Version;
 use crate::models::upstream::Package;
@@ -36,6 +36,17 @@ impl PackageConnection {
             .with_context(|| format!("Failed to open package database '{}'", path.display()))?;
 
         Self::from_connection(conn)
+    }
+
+    pub(super) fn open_read_only(path: &Path) -> Result<Self> {
+        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .with_context(|| {
+                format!(
+                    "Failed to open package database '{}' read-only",
+                    path.display()
+                )
+            })?;
+        Ok(Self { conn })
     }
 
     #[cfg(test)]

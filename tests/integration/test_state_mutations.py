@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Exercise mutating commands that update local upstream state."""
+
+from __future__ import annotations
+
+from contextlib import closing
+import os
+import sqlite3
+import unittest
+
+from tests.framework.commands import run_upstream, run_upstream_json, run_upstream_result
+from tests.framework.environment import FAKEHOME, ROOT, reset_fakehome
+from tests.framework.packages import package_from_list
+
+
+PACKAGE = "fixture-tool"
+
+
+def seed_installed_package() -> None:
+    # Initialize the schema through the CLI before seeding an installed package.
+    run_upstream("list", "--json")
+    database_path = FAKEHOME / ".upstream" / "metadata" / "packages.db"
+    fixture = ROOT / "tests" / "fixtures" / "storage" / "installed-fixture-tool.sql"
+    with closing(sqlite3.connect(database_path)) as database:
+        database.executescript(fixture.read_text(encoding="utf-8"))
+
+
+def scenario() -> None:
+    reset_fakehome()
+
+    # Config and auth updates persist through their respective read paths, and
+    # --yes makes the reset operations suitable for unattended integration runs.
+    run_upstream("config", "set", "download.low_threads=3")
+    config = run_upstream("config", "get", "download.low_threads").stdout
+    assert "download.low_threads" in config and "3" in config, config
+    run_upstream("--yes", "config", "reset")
+    config = run_upstream("config", "get", "download.low_threads").stdout
+    assert "download.low_threads" in config and "2" in config, config
+
+    run_upstream("auth", "set", "github.api_token=test-token")
+    auth = run_upstream("auth", "get", "github.api_token").stdout
+    assert "github.api_token" in auth and "test-token" in auth, auth
+    run_upstream("--yes", "auth", "reset")
+    auth = run_upstream("auth", "list").stdout
+    assert "test-token" not in auth, auth
+
+    run_upstream("hooks", "init")
+    if os.name != "nt":
+        assert (FAKEHOME / ".upstream" / "generated" / "paths.sh").is_file()
+    run_upstream("hooks", "check")
+    run_upstream("hooks", "clean")
+
+    seed_installed_package()
+    package = package_from_list(PACKAGE)
+    package_id = package["id"]
+    assert package["executables"][0]["name"] == PACKAGE, package
+    run_upstream("package", "pin", package_id)
+    assert package_from_list(PACKAGE)["is_pinned"] is True
+    run_upstream("package", "unpin", package_id)
+    assert package_from_list(PACKAGE)["is_pinned"] is False
+
+    run_upstream(
+        "package",
+        "set",
+        package_id,
+        "match_pattern=linux,x86_64,linux",
+        "exclude_pattern=debug",
+        "trust_mode=checksum",
+    )
+    settings = run_upstream_json("package", "get", package_id)
+    assert settings["match_pattern"] == ["linux", "x86_64"], settings
+    assert settings["exclude_pattern"] == ["debug"], settings
+    assert settings["trust_mode"] == "Checksum", settings
+    run_upstream("package", "unset", package_id, "exclude_pattern", "trust_mode")
+    settings = run_upstream_json("package", "get", package_id)
+    assert settings["exclude_pattern"] == [], settings
+    assert settings["trust_mode"] is None, settings
+
+    docs_cache = FAKEHOME / ".upstream" / "cache" / "docs"
+    docs_cache.mkdir(parents=True, exist_ok=True)
+    (docs_cache / "fixture").write_text("cached", encoding="utf-8")
+    cache_report = run_upstream_json("cache", "list")
+    assert any(item["kind"] == "docs" for item in cache_report["caches"])
+    run_upstream("--yes", "cache", "clean", "docs")
+    assert not docs_cache.exists()
+
+    print("config, auth, package settings, and cache mutations passed")
+
+
+class StateMutationTests(unittest.TestCase):
+    def test_state_mutations(self) -> None:
+        scenario()
+
+    def test_remove_package_preserves_user_settings(self) -> None:
+        reset_fakehome()
+        seed_installed_package()
+        package_id = package_from_list(PACKAGE)["id"]
+        data_dir = FAKEHOME / ".upstream"
+        executable = data_dir / "packages" / "binaries" / PACKAGE
+        executable.write_bytes(b"fixture binary")
+        with closing(sqlite3.connect(data_dir / "metadata" / "packages.db")) as database, database:
+            database.execute("UPDATE packages SET install_path = ? WHERE id = ?", (str(executable), package_id))
+            database.execute(
+                "UPDATE package_executables SET path = ? WHERE package_id = ?", (str(executable), package_id)
+            )
+
+        app_config = FAKEHOME / ".config" / PACKAGE / "settings.txt"
+        app_config.parent.mkdir(parents=True)
+        app_config.write_text("user settings", encoding="utf-8")
+
+        run_upstream("remove", package_id, "--yes")
+
+        self.assertEqual(run_upstream_json("list"), [])
+        self.assertFalse(executable.exists())
+        self.assertEqual(app_config.read_text(encoding="utf-8"), "user settings")
+        self.assertNotEqual(run_upstream_result("info", package_id, "--json").returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -116,6 +116,8 @@ impl<'a> PackageUpgrader<'a> {
             return Ok(None);
         };
 
+        crate::services::trust::checksums::verify_downloaded_asset(asset, updated.path()).await?;
+
         let verifier = TrustVerifier::new(
             self.provider_manager,
             updated.cache(),
@@ -159,7 +161,7 @@ impl<'a> PackageUpgrader<'a> {
                 installed,
                 &provider,
                 release,
-                updated.cache(),
+                &verifier,
                 message_callback,
                 progress_callback,
             )

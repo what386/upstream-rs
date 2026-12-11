@@ -32,39 +32,56 @@ pub fn is_checksum_asset_name(name: &str) -> bool {
         || lowered.contains("checksums")
 }
 
-/// Heuristically find the checksum file that most likely corresponds to
-/// `asset_name`, preferring exact per-asset checksum names first.
-pub(super) fn find_checksum_asset<'r>(release: &'r Release, asset_name: &str) -> Option<&'r Asset> {
+/// Match sidecars by filename. Other candidates must name the asset in their contents.
+pub(super) fn checksum_assets<'r>(
+    release: &'r Release,
+    asset_name: &str,
+) -> Vec<(&'r Asset, bool)> {
+    const SIDECAR_SUFFIXES: &[&str] = &[
+        ".sha256",
+        ".sha512",
+        ".sha256sum",
+        ".sha512sum",
+        ".sha256.txt",
+        ".sha512.txt",
+        ".sum",
+    ];
     let basename = Path::new(asset_name)
         .file_name()
-        .and_then(|n| n.to_str())
+        .and_then(|name| name.to_str())
         .unwrap_or(asset_name);
-
-    let specific_candidates = [
-        format!("{asset_name}.sha256"),
-        format!("{asset_name}.sha512"),
-        format!("{basename}.sha256"),
-        format!("{basename}.sha512"),
-        format!("{basename}.sha256sum"),
-        format!("{basename}.sha512sum"),
-    ];
-
-    for candidate in &specific_candidates {
-        if let Some(asset) = release.get_asset_by_name_invariant(candidate) {
-            return Some(asset);
+    let find = |filename: &str| {
+        release.assets.iter().find(|asset| {
+            Path::new(&asset.name)
+                .file_name()
+                .is_some_and(|name| name.eq_ignore_ascii_case(filename))
+        })
+    };
+    let mut candidates = Vec::new();
+    for suffix in SIDECAR_SUFFIXES {
+        let filename = format!("{basename}{suffix}");
+        if let Some(asset) = find(&filename) {
+            candidates.push((asset, true));
         }
     }
-
     for name in COMMON_CHECKSUM_NAMES {
-        if let Some(asset) = release.get_asset_by_name_invariant(name) {
-            return Some(asset);
+        if let Some(asset) = find(name) {
+            candidates.push((asset, false));
         }
     }
-
-    release
-        .assets
-        .iter()
-        .find(|asset| is_checksum_asset_name(&asset.name))
+    for asset in &release.assets {
+        let name = asset.name.to_ascii_lowercase();
+        if name.contains("checksums")
+            && name != "checksums_hashes_order"
+            && !SIDECAR_SUFFIXES.iter().any(|suffix| name.ends_with(suffix))
+            && !candidates
+                .iter()
+                .any(|(candidate, _)| std::ptr::eq(*candidate, asset))
+        {
+            candidates.push((asset, false));
+        }
+    }
+    candidates
 }
 
 pub(super) fn find_checksum_order_asset(release: &Release) -> Option<&Asset> {

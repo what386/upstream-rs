@@ -10,6 +10,7 @@ mod table;
 
 pub use markdown::MarkdownRenderer;
 pub use pager::set_no_pager;
+pub(crate) use prompt::confirm_explicitly;
 pub use prompt::{
     assume_yes, confirm_or_cancel, progress_for_prompts, prompt_text, prompt_text_with_suffix,
     select_executable_candidate, select_from_list, select_from_table,

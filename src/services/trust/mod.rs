@@ -10,13 +10,16 @@ pub use signatures::{
 use crate::{
     models::{
         common::enums::{Provider, TrustMode},
-        provider::Release,
+        provider::{Asset, Release},
     },
     providers::provider_manager::ProviderManager,
     services::packaging::{PackagePhase, PackageProgressEvent},
 };
-use anyhow::{Result, anyhow};
-use std::{path::Path, time::Instant};
+use anyhow::{Context, Result, anyhow};
+use std::{
+    path::{Path, PathBuf},
+    time::Instant,
+};
 
 use self::checksums::ChecksumVerificationResult;
 
@@ -36,6 +39,7 @@ pub enum TrustVerificationStatus {
 }
 
 pub struct TrustVerifier<'a> {
+    provider_manager: &'a ProviderManager,
     checksum_verifier: ChecksumVerifier<'a>,
     signature_verifier: SignatureVerifier<'a>,
     trust_mode: TrustMode,
@@ -50,11 +54,37 @@ impl<'a> TrustVerifier<'a> {
         trusted_keys: &'a TrustedSignatureKeys,
     ) -> Self {
         Self {
+            provider_manager,
             checksum_verifier: ChecksumVerifier::new(provider_manager, download_cache),
             signature_verifier: SignatureVerifier::new(provider_manager, download_cache),
             trust_mode,
             trusted_keys,
         }
+    }
+
+    pub(crate) async fn download_verified_asset(
+        &self,
+        asset: &Asset,
+        release: &Release,
+        provider: &Provider,
+        cache: &Path,
+    ) -> Result<PathBuf> {
+        let mut no_download_progress = None::<fn(u64, u64)>;
+        let path = self
+            .provider_manager
+            .download_asset(asset, provider, cache, &mut no_download_progress)
+            .await?;
+        self.verify_file(
+            &path,
+            release,
+            provider,
+            &mut no_download_progress,
+            &mut None::<fn(&str)>,
+            &mut None::<fn(PackageProgressEvent)>,
+        )
+        .await
+        .with_context(|| format!("Failed trust verification for '{}'", asset.name))?;
+        Ok(path)
     }
 
     #[tracing::instrument(level = "debug", skip_all, fields(asset = %asset_path.display(), ?provider, trust_mode = ?self.trust_mode))]

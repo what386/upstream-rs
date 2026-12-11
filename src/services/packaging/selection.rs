@@ -1,9 +1,12 @@
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail, ensure};
 use std::{fs, path::Path};
 
 use crate::{
     models::{
-        provider::{Asset, Release},
+        provider::{
+            Asset, Release,
+            asset::{DotSlashChecksum, DotSlashHash},
+        },
         upstream::Package,
     },
     providers::provider_manager::ProviderManager,
@@ -134,13 +137,29 @@ impl<'a> AssetSelector<'a> {
         }
 
         // Leave the download URL credential-free even if it points back to the forge.
-        Ok(Some(Asset::with_filetype(
+        let hash = match selected.hash.as_str() {
+            "sha256" => DotSlashHash::Sha256,
+            "blake3" => DotSlashHash::Blake3,
+            hash => bail!("Unsupported DotSlash hash algorithm '{hash}'"),
+        };
+        ensure!(
+            selected.digest.len() == 64
+                && selected.digest.bytes().all(|byte| byte.is_ascii_hexdigit()),
+            "Invalid DotSlash digest for '{}'",
+            selected.filename
+        );
+        let mut asset = Asset::with_filetype(
             selected.url,
             descriptor.id,
             selected.filename,
             selected.size,
             descriptor.created_at,
             selected.filetype,
-        )))
+        );
+        asset.dotslash_checksum = Some(DotSlashChecksum {
+            hash,
+            digest: selected.digest,
+        });
+        Ok(Some(asset))
     }
 }

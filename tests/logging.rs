@@ -59,6 +59,36 @@ impl Drop for TestHome {
     }
 }
 
+#[test]
+fn update_cache_write_failure_is_logged_without_failing_check() {
+    let home = TestHome::new("");
+    fs::create_dir_all(home.0.join(".upstream/cache/updates/available.json")).unwrap();
+
+    let result = home.run(&["upgrade", "--check", "--json"], None);
+
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(result.status.success(), "{stderr}");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&result.stdout).unwrap(),
+        serde_json::json!([])
+    );
+    assert!(stderr.contains("could not save update cache"), "{stderr}");
+
+    let events = home.events();
+    let warnings: Vec<_> = events
+        .iter()
+        .filter(|event| event["fields"]["message"] == "Could not save update cache")
+        .collect();
+    assert_eq!(warnings.len(), 1, "{events:?}");
+    assert_eq!(warnings[0]["level"], "WARN");
+    assert!(
+        warnings[0]["fields"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("available.json")
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn invalid_utf8_argument_exits_with_a_cli_error() {
@@ -147,6 +177,57 @@ fn disabled_logging_and_early_requests_do_not_create_a_log() {
 
     assert!(!home.0.join(".upstream/upstream.log").exists());
     assert!(!home.run(&["history"], None).status.success());
+}
+
+#[test]
+fn tab_completion_leaves_an_old_package_database_for_normal_startup_to_migrate() {
+    use upstream_rs::{
+        models::{
+            common::enums::{Channel, Filetype, Provider},
+            upstream::Package,
+        },
+        storage::database::{PACKAGE_DB_SCHEMA_VERSION, PackageDatabase},
+    };
+
+    let home = TestHome::new("");
+    let path = home.0.join(".upstream/metadata/packages.db");
+    let mut database = PackageDatabase::open(&path).unwrap();
+    database
+        .upsert_package(&Package::with_defaults(
+            "github:owner/fixture".into(),
+            "owner/fixture".into(),
+            Filetype::Binary,
+            None,
+            None,
+            Channel::Stable,
+            Provider::Github,
+            None,
+        ))
+        .unwrap();
+
+    let completion = ["__complete", "info", "0", "--", "fix"];
+    assert_eq!(home.run(&completion, None).stdout, b"fixture\n");
+
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    connection
+        .execute_batch(
+            "ALTER TABLE package_executables DROP COLUMN position; PRAGMA user_version = 14;",
+        )
+        .unwrap();
+    let output = home.run(&completion, None);
+    assert!(output.status.success());
+    assert!(output.stdout.is_empty());
+    assert!(output.stderr.is_empty());
+    let version = || {
+        connection
+            .query_row("PRAGMA user_version", [], |row| row.get::<_, u32>(0))
+            .unwrap()
+    };
+    assert_eq!(version(), 14);
+
+    assert!(home.run(&["list", "--json"], None).status.success());
+    assert_eq!(version(), PACKAGE_DB_SCHEMA_VERSION);
+    assert_eq!(home.run(&completion, None).stdout, b"fixture\n");
 }
 
 #[test]

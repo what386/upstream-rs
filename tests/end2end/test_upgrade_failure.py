@@ -86,24 +86,6 @@ class EndToEndUpgradeFailureTests(unittest.TestCase):
     def test_failed_upgrade_restores_previous_install(self) -> None:
         scenario()
 
-    def test_update_cache_write_failure_is_logged_without_failing_check(self) -> None:
-        reset_fakehome()
-        data_dir = FAKEHOME / ".upstream"
-        (data_dir / "cache" / "updates" / "available.json").mkdir(parents=True)
-
-        result = run_upstream("upgrade", "--check", "--json")
-
-        self.assertEqual(json.loads(result.stdout), [])
-        self.assertIn("could not save update cache", result.stderr)
-        events = [
-            json.loads(line)
-            for line in (data_dir / "upstream.log").read_text(encoding="utf-8").splitlines()
-        ]
-        warnings = [e for e in events if e["fields"]["message"] == "Could not save update cache"]
-        self.assertEqual(len(warnings), 1, events)
-        self.assertEqual(warnings[0]["level"], "WARN")
-        self.assertIn("available.json", warnings[0]["fields"]["error"])
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,45 +1,30 @@
 use anyhow::Result;
 
-use crate::{storage::database::PackageDatabase, utils::static_paths::UpstreamPaths};
+use crate::{
+    models::upstream::Package, storage::database::PackageDatabase,
+    utils::static_paths::UpstreamPaths,
+};
 
 /// Minimal application state for completion requests.
 ///
-/// This intentionally does not load config, run migrations, acquire locks,
-/// initialize logging. Completion must be cheap and
-/// side-effect free apart from reading already created metadata
+/// Read installed package metadata without initializing application state.
 pub struct CompletionStartup {
-    paths: Option<UpstreamPaths>,
-    database: Option<PackageDatabase>,
+    database: PackageDatabase,
 }
 
 impl CompletionStartup {
     pub fn new() -> Result<Self> {
+        let paths = UpstreamPaths::new()?;
         Ok(Self {
-            paths: Some(UpstreamPaths::new()?),
-            database: None,
+            database: PackageDatabase::for_path(&paths.metadata.packages_database_file),
         })
     }
 
     pub fn from_database(database: PackageDatabase) -> Self {
-        Self {
-            paths: None,
-            database: Some(database),
-        }
+        Self { database }
     }
 
-    pub fn package_database(&self) -> Result<Option<PackageDatabase>> {
-        if let Some(database) = &self.database {
-            return Ok(Some(database.clone()));
-        }
-
-        let Some(paths) = &self.paths else {
-            return Ok(None);
-        };
-
-        if !paths.metadata.packages_database_file.is_file() {
-            return Ok(None);
-        }
-
-        PackageDatabase::open(&paths.metadata.packages_database_file).map(Some)
+    pub(crate) fn installed_packages(&self) -> Result<Vec<Package>> {
+        self.database.list_packages_read_only()
     }
 }

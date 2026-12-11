@@ -15,9 +15,15 @@ pub struct PackageDatabase {
 
 impl PackageDatabase {
     pub fn open(package_database_path: &Path) -> Result<Self> {
-        let database_file = Self::database_path_for(package_database_path);
-        PackageConnection::open(&database_file)?;
-        Ok(Self { database_file })
+        let database = Self::for_path(package_database_path);
+        database.connection()?;
+        Ok(database)
+    }
+
+    pub(crate) fn for_path(path: &Path) -> Self {
+        Self {
+            database_file: Self::database_path_for(path),
+        }
     }
 
     pub fn database_path_for(package_database_path: &Path) -> PathBuf {
@@ -48,6 +54,17 @@ impl PackageDatabase {
 
     pub fn list_packages(&self) -> Result<Vec<Package>> {
         self.connection()?.list_packages()
+    }
+
+    pub(crate) fn list_packages_read_only(&self) -> Result<Vec<Package>> {
+        if !self.database_file.is_file() {
+            return Ok(Vec::new());
+        }
+        let connection = PackageConnection::open_read_only(&self.database_file)?;
+        if connection.schema_version()? != super::PACKAGE_DB_SCHEMA_VERSION {
+            return Ok(Vec::new());
+        }
+        connection.list_packages()
     }
 
     pub fn list_path_entries(&self) -> Result<Vec<PathBuf>> {

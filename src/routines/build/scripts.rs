@@ -1,10 +1,11 @@
+use std::io::{IsTerminal, stdin};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::{output, output::pager};
 use anyhow::{Context, Result, bail};
 
-use super::profiles::run_command_with_line_callback;
+use super::profiles::{emit_line_callback, run_command_with_line_callback};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuildScriptAction {
@@ -119,30 +120,39 @@ fn review_script(path: &Path) -> Result<()> {
 pub fn run_build_script(
     action: BuildScriptAction,
     workspace_root: &Path,
-    line_callback: Option<&mut dyn FnMut(&str)>,
+    mut line_callback: Option<&mut dyn FnMut(&str)>,
 ) -> Result<()> {
     let Some(path) = script_for(action, workspace_root) else {
         return Ok(());
     };
 
-    validate_script(&path)?;
-    review_script(&path)?;
-    output::confirm_or_cancel(
-        format!(
-            "Run {} script '{}' from '{}' ?",
-            action.label(),
-            path.file_name()
-                .and_then(|value| value.to_str())
-                .unwrap_or("script"),
-            path.parent()
-                .and_then(|value| value.file_name())
-                .and_then(|value| value.to_str())
-                .unwrap_or("scripts"),
-        ),
-        true,
-    )?;
+    if output::assume_yes() || !stdin().is_terminal() {
+        emit_line_callback(
+            &mut line_callback,
+            format!(
+                "Skipping repository script '{}' without explicit consent",
+                path.display()
+            ),
+        );
+        return Ok(());
+    }
 
-    let mut status_callback = line_callback;
+    review_script(&path)?;
+    if !output::confirm_explicitly(format!(
+        "Run {} script '{}' from '{}' ?",
+        action.label(),
+        path.file_name()
+            .and_then(|value| value.to_str())
+            .unwrap_or("script"),
+        path.parent()
+            .and_then(|value| value.file_name())
+            .and_then(|value| value.to_str())
+            .unwrap_or("scripts"),
+    ))? {
+        return Ok(());
+    }
+    validate_script(&path)?;
+    crate::application::cancellation::check()?;
 
     let mut command = command_for(&path)?;
     command.current_dir(workspace_root);
@@ -152,9 +162,8 @@ pub fn run_build_script(
         path.display()
     );
 
-    let status =
-        run_command_with_line_callback(&mut command, context.as_str(), &mut status_callback)
-            .with_context(|| format!("Build script execution failed: '{}'", path.display()))?;
+    let status = run_command_with_line_callback(&mut command, context.as_str(), &mut line_callback)
+        .with_context(|| format!("Build script execution failed: '{}'", path.display()))?;
 
     if !status.success() {
         bail!(

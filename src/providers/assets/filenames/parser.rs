@@ -7,7 +7,7 @@ const ARCHIVE_EXTENSIONS: &[&str] = &[
     ".rar", ".tar.zst", ".tzst",
 ];
 
-const COMPRESSION_EXTENSIONS: &[&str] = &[".gz", ".br", ".bz2", ".zst"];
+const COMPRESSION_EXTENSIONS: &[&str] = &[".gz", ".br", ".bz2", ".xz", ".zst"];
 
 const CHECKSUM_EXTENSIONS: &[&str] = &[
     ".sha256", ".sha512", ".sha1", ".md5", ".sig", ".asc", ".minisig", ".sum",
@@ -237,6 +237,7 @@ mod tests {
         assert_eq!(parse_filetype("tool.exe"), Filetype::WinExe);
         assert_eq!(parse_filetype("tool.tar.gz"), Filetype::Archive);
         assert_eq!(parse_filetype("tool.gz"), Filetype::Compressed);
+        assert_eq!(parse_filetype("tool.xz"), Filetype::Compressed);
         assert_eq!(parse_filetype("tool.sha256"), Filetype::Checksum);
         assert_eq!(parse_filetype("tool"), Filetype::Binary);
     }

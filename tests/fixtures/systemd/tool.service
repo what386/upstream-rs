@@ -1,0 +1,8 @@
+[Unit]
+Description=Tool
+
+[Service]
+ExecStart=/usr/bin/tool --serve
+
+[Install]
+WantedBy=default.target

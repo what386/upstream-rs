@@ -6,7 +6,7 @@ use walkdir::WalkDir;
 use crate::{
     models::{common::enums::Provider, provider::Release, upstream::Package},
     providers::assets::filenames::filesystem_name,
-    providers::provider_manager::ProviderManager,
+    services::trust::TrustVerifier,
     utils::{
         filesystem::path_exists_no_follow, platform::shells::installed_shell_commands,
         static_paths::UpstreamPaths,
@@ -170,11 +170,11 @@ impl<'a> CompletionManager<'a> {
             .collect()
     }
 
-    pub async fn install_from_release_assets<H>(
+    pub(crate) async fn install_from_release_assets<H>(
         &self,
         executable_name: &str,
         release: &Release,
-        provider_manager: &ProviderManager,
+        verifier: &TrustVerifier<'_>,
         provider: &Provider,
         cache_dir: &Path,
         message_callback: &mut Option<H>,
@@ -209,20 +209,20 @@ impl<'a> CompletionManager<'a> {
             })
             .collect();
 
-        if selected_assets.is_empty() {
-            return Ok(0);
+        let mut verified = Vec::new();
+        for (asset, candidate) in selected_assets {
+            let downloaded_path = verifier
+                .download_verified_asset(asset, release, provider, cache_dir)
+                .await
+                .with_context(|| format!("Failed to prepare completion asset '{}'", asset.name))?;
+            verified.push((asset, candidate, downloaded_path));
         }
 
-        self.remove_installed_completion_files(executable_name)?;
-
-        let mut installed = 0_usize;
-        for (asset, candidate) in selected_assets {
-            let mut no_progress: Option<fn(u64, u64)> = None;
-            let downloaded_path = provider_manager
-                .download_asset(asset, provider, cache_dir, &mut no_progress)
-                .await
-                .with_context(|| format!("Failed to download completion asset '{}'", asset.name))?;
-
+        let installed = verified.len();
+        if installed > 0 {
+            self.remove_installed_completion_files(executable_name)?;
+        }
+        for (asset, candidate, downloaded_path) in verified {
             self.install_completion(executable_name, candidate.shell, &downloaded_path)
                 .with_context(|| {
                     format!(
@@ -237,8 +237,6 @@ impl<'a> CompletionManager<'a> {
                 candidate.shell.label(),
                 asset.name
             );
-
-            installed += 1;
         }
 
         Ok(installed)

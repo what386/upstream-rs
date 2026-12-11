@@ -24,9 +24,9 @@ impl<'a> UnitManager<'a> {
         unit_filename(Path::new(name))
     }
 
-    pub async fn stage_release_assets(
+    pub(crate) async fn stage_release_assets(
         release: &crate::models::provider::Release,
-        manager: &crate::providers::provider_manager::ProviderManager,
+        verifier: &crate::services::trust::TrustVerifier<'_>,
         provider: &crate::models::common::enums::Provider,
         cache: &Path,
         destination: &Path,
@@ -40,9 +40,8 @@ impl<'a> UnitManager<'a> {
             .iter()
             .filter(|asset| Self::is_unit_asset(&asset.name))
         {
-            let mut no_progress: Option<fn(u64, u64)> = None;
-            manager
-                .download_asset(asset, provider, cache, &mut no_progress)
+            verifier
+                .download_verified_asset(asset, release, provider, cache)
                 .await?;
         }
 
@@ -173,6 +172,15 @@ impl<'a> UnitManager<'a> {
             return Ok(Vec::new());
         }
 
+        self.install_units(package, staged, &vendor_user_unit_dirs())
+    }
+
+    fn install_units(
+        &self,
+        package: &Package,
+        staged: &Path,
+        vendor_dirs: &[PathBuf],
+    ) -> Result<Vec<String>> {
         let mut units = Vec::new();
         for entry in fs::read_dir(staged)? {
             let entry = entry?;
@@ -190,6 +198,13 @@ impl<'a> UnitManager<'a> {
                 bail!(
                     "User unit '{}' already exists; leaving it unchanged",
                     target.display()
+                );
+            }
+            if let Some(existing) = vendor_unit_conflict(&name, vendor_dirs)? {
+                bail!(
+                    "User unit '{}' would shadow '{}'",
+                    target.display(),
+                    existing.display()
                 );
             }
 
@@ -443,6 +458,41 @@ fn owner_marker(id: &str) -> String {
     format!("# Managed by upstream: {id}")
 }
 
+fn vendor_user_unit_dirs() -> Vec<PathBuf> {
+    let data_dirs = std::env::var_os("XDG_DATA_DIRS")
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    std::env::split_paths(&data_dirs)
+        .filter(|path| path.is_absolute())
+        .map(|path| path.join("systemd/user"))
+        .chain(
+            [
+                "/usr/local/lib/systemd/user",
+                "/usr/lib/systemd/user",
+                "/lib/systemd/user",
+            ]
+            .into_iter()
+            .map(PathBuf::from),
+        )
+        .collect()
+}
+
+fn vendor_unit_conflict(name: &str, directories: &[PathBuf]) -> Result<Option<PathBuf>> {
+    let template = name.split_once('@').and_then(|(prefix, tail)| {
+        let (instance, suffix) = tail.rsplit_once('.')?;
+        (!instance.is_empty()).then(|| format!("{prefix}@.{suffix}"))
+    });
+    for dir in directories {
+        for candidate in std::iter::once(name).chain(template.as_deref()) {
+            let path = dir.join(candidate);
+            if crate::utils::filesystem::path_exists_no_follow(&path)? {
+                return Ok(Some(path));
+            }
+        }
+    }
+    Ok(None)
+}
+
 fn is_owned_unit(path: &Path, id: &str) -> Result<bool> {
     use std::io::{BufRead, BufReader};
 
@@ -623,7 +673,10 @@ mod tests {
         utils::test_support,
     };
 
-    const SERVICE: &str = "[Unit]\nDescription=Tool\n[Service]\nExecStart=/usr/bin/tool --serve\n[Install]\nWantedBy=default.target\n";
+    const SERVICE: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/systemd/tool.service"
+    ));
 
     #[test]
     fn discovers_flat_upstream_release_units_and_installs_companion_timer() {
@@ -965,6 +1018,41 @@ mod tests {
         );
 
         assert!(manager.installed_paths(&package.id).unwrap().is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn install_rejects_units_that_shadow_vendor_units_or_templates() {
+        let root = test_support::temp_root("upstream-unit-test", "vendor-collision");
+        let paths = test_support::upstream_paths(&root);
+        let package = package(&paths);
+        let manager = UnitManager::new(&paths);
+        let vendor_dirs = [root.join("vendor/systemd/user")];
+
+        for (published, vendor) in [
+            ("tool.service", "tool.service"),
+            ("tool@instance.service", "tool@.service"),
+        ] {
+            let stage = root.join("stage").join(published);
+            write(&vendor_dirs[0], vendor, SERVICE);
+            write(&stage, published, SERVICE);
+            write(&stage, "other.service", SERVICE);
+
+            let error = manager
+                .install_units(&package, &stage, &vendor_dirs)
+                .unwrap_err();
+            let vendor_path = vendor_dirs[0].join(vendor);
+            assert!(
+                error
+                    .to_string()
+                    .contains(&format!("would shadow '{}'", vendor_path.display())),
+                "{error}"
+            );
+            assert!(!paths.integration.user_units_dir.exists());
+            assert!(!manager.package_dir(&package.id).exists());
+            assert_eq!(fs::read_to_string(vendor_path).unwrap(), SERVICE);
+        }
+
         fs::remove_dir_all(root).unwrap();
     }
 

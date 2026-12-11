@@ -358,11 +358,13 @@ mod tests {
         );
 
         // Save before add-entry, then exercise the creation path used by desktop integration.
-        fs::remove_file(&entry).unwrap();
+        remove_entry("tool", &paths).unwrap();
+        assert!(!entry.exists());
         apply("{} --disable-gpu").unwrap();
         assert!(!entry.exists());
         add_entry("tool", &paths).await.unwrap();
         let created = fs::read_to_string(&entry).unwrap();
+        assert!(created.contains(&DesktopEntry::quote_exec_path(&binary)));
         assert!(created.contains(" --disable-gpu\n"));
         // Recreating an entry must read persisted options without duplicating them.
         add_entry("tool", &paths).await.unwrap();

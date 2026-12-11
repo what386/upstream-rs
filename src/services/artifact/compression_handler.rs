@@ -563,27 +563,20 @@ mod tests {
     }
 
     #[test]
-    fn decompress_single_gz_returns_decompressed_file() {
-        let root = temp_root("single-gz");
-        let input = fixture_path("compression/archives/hello.gz");
-        let output = root.join("out");
-        fs::create_dir_all(&root).expect("create root");
-        let extracted = decompress(&input, &output).expect("decompress .gz");
-        assert!(extracted.is_file());
-        assert_eq!(fs::read(extracted).expect("read output"), b"hello-gz");
-        cleanup(&root).expect("cleanup");
-    }
-
-    #[test]
-    fn decompress_single_zst_returns_decompressed_file() {
-        let root = temp_root("single-zst");
-        let input = fixture_path("compression/archives/hello.zst");
-        let output = root.join("out");
-        fs::create_dir_all(&root).expect("create root");
-        let extracted = decompress(&input, &output).expect("decompress .zst");
-        assert!(extracted.is_file());
-        assert_eq!(fs::read(extracted).expect("read output"), b"hello-zst");
-        cleanup(&root).expect("cleanup");
+    fn decompress_single_returns_decompressed_file() {
+        for extension in ["gz", "xz", "zst"] {
+            let root = temp_root(&format!("single-{extension}"));
+            let input = fixture_path(&format!("compression/archives/hello.{extension}"));
+            let output = root.join("out");
+            fs::create_dir_all(&root).expect("create root");
+            let extracted = decompress(&input, &output)
+                .unwrap_or_else(|error| panic!("decompress .{extension}: {error}"));
+            assert_eq!(
+                fs::read(extracted).expect("read output"),
+                format!("hello-{extension}").as_bytes()
+            );
+            cleanup(&root).expect("cleanup");
+        }
     }
 
     #[test]

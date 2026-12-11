@@ -11,9 +11,9 @@ pub const OPENBSD: &[&str] = &["openbsd", "obsd"];
 pub const NETBSD: &[&str] = &["netbsd", "nbsd"];
 
 pub const AARCH64: &[&str] = &["aarch64", "arm64", "armv8"];
-pub const ARM: &[&str] = &["armv7", "armv7l", "armv6", "arm"];
-pub const X86_64: &[&str] = &["x86_64", "x86-64", "amd64", "x64", "win64"];
-pub const X86: &[&str] = &["x86_32", "x86-32", "win32", "x86"];
+pub const ARM: &[&str] = &["armv7", "armv7l", "armv6", "arm", "armhf"];
+pub const X86_64: &[&str] = &["x86_64", "x86-64", "amd64", "x64", "win64", "linux64"];
+pub const X86: &[&str] = &["x86_32", "x86-32", "win32", "x86", "i686"];
 
 pub fn contains_platform_marker(filename: &str) -> bool {
     [

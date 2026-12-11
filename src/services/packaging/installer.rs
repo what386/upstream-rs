@@ -751,7 +751,7 @@ impl<'a> PackageInstaller<'a> {
             installed_package,
             &package_provider,
             release,
-            &package_download_cache,
+            &trust_verifier,
             message_callback,
             progress_callback,
         )
@@ -769,7 +769,7 @@ impl<'a> PackageInstaller<'a> {
         installed_package: Package,
         package_provider: &crate::models::common::enums::Provider,
         release: &Release,
-        artifact_cache: &Path,
+        trust_verifier: &TrustVerifier<'_>,
         message_callback: &mut Option<H>,
         progress_callback: &mut Option<P>,
     ) -> Result<Package>
@@ -790,9 +790,9 @@ impl<'a> PackageInstaller<'a> {
             .install_from_release_assets(
                 &executable_name,
                 release,
-                self.provider_manager,
+                trust_verifier,
                 package_provider,
-                artifact_cache,
+                &self.workspace().root().join("completion-assets"),
                 message_callback,
             )
             .await
@@ -807,7 +807,7 @@ impl<'a> PackageInstaller<'a> {
         if self.workspace().integration.systemd_units
             && let Err(error) = crate::services::integration::UnitManager::stage_release_assets(
                 release,
-                self.provider_manager,
+                trust_verifier,
                 package_provider,
                 &self.workspace().root().join("unit-assets"),
                 &self.workspace().units_dir,
