@@ -139,6 +139,8 @@ impl PreparedInstall {
     fn install_completions(
         &self,
         paths: &UpstreamPaths,
+        backup_dir: &Path,
+        backups: &mut Vec<(PathBuf, PathBuf)>,
         activated: &mut Vec<PathBuf>,
     ) -> Result<()> {
         if !self.workspace.integration.shell_completions {
@@ -150,25 +152,20 @@ impl PreparedInstall {
             .package_completion_paths(&executable_name);
 
         let installed = CompletionManager::new(paths).package_completion_paths(&executable_name);
-        let candidates = staged.into_iter().zip(installed);
-        let key = self.package.storage_key();
-
-        for (source, destination) in candidates {
+        for (source, destination) in staged.into_iter().zip(installed) {
             if !source.exists() {
                 continue;
             }
 
-            let created = CompletionManager::install_owned_completion(&source, &destination, &key)
-                .with_context(|| {
-                    format!(
-                        "Failed to activate completion '{}' at '{}'",
-                        source.display(),
-                        destination.display()
-                    )
-                })?;
-            if created {
-                activated.push(destination);
-            }
+            backup_completion(&destination, backup_dir, backups)?;
+            move_into_vacant_path(&source, &destination).with_context(|| {
+                format!(
+                    "Failed to activate completion '{}' at '{}'",
+                    source.display(),
+                    destination.display()
+                )
+            })?;
+            activated.push(destination);
         }
 
         Ok(())
@@ -268,6 +265,41 @@ fn move_into_vacant_path(source: &Path, destination: &Path) -> Result<()> {
         fs::create_dir_all(parent)?;
     }
     safe_move::move_file_or_dir(source, destination)
+}
+
+fn backup_completion(
+    path: &Path,
+    backup_dir: &Path,
+    backups: &mut Vec<(PathBuf, PathBuf)>,
+) -> Result<()> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    anyhow::ensure!(
+        metadata.is_file() || metadata.is_symlink(),
+        "Refusing to replace non-file completion path '{}'",
+        path.display()
+    );
+    let stored = backup_dir
+        .join("completions")
+        .join(backups.len().to_string());
+    move_into_vacant_path(path, &stored)
+        .with_context(|| format!("Failed to back up completion '{}'", path.display()))?;
+    backups.push((path.to_path_buf(), stored));
+    Ok(())
+}
+
+fn restore_integrations(backups: &[(PathBuf, PathBuf)], errors: &mut Vec<String>) {
+    for (original, stored) in backups.iter().rev() {
+        if let Err(error) = move_into_vacant_path(stored, original) {
+            errors.push(format!(
+                "failed to restore integration '{}': {error:#}",
+                original.display()
+            ));
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -375,10 +407,8 @@ impl ReplacementBackup {
     }
 
     pub fn move_integrations(&mut self, paths: &UpstreamPaths) -> Result<()> {
-        for path in
-            CompletionManager::new(paths).owned_paths(&self.previous_package.storage_key())?
-        {
-            self.move_integration(path, "completions")?;
+        for path in CompletionManager::new(paths).installed_paths(&self.previous_package) {
+            backup_completion(&path, &self.backup_dir, &mut self.moved_integrations)?;
         }
 
         for path in UnitManager::new(paths).backup_paths(&self.previous_package.id)? {
@@ -508,6 +538,7 @@ impl<'a> PackageActivator<'a> {
         &self,
         package_id: &str,
         activated_paths: &[PathBuf],
+        completion_backups: &[(PathBuf, PathBuf)],
         units_attempted: bool,
     ) -> Result<()> {
         let mut errors = Vec::new();
@@ -522,6 +553,7 @@ impl<'a> PackageActivator<'a> {
                 ));
             }
         }
+        restore_integrations(completion_backups, &mut errors);
 
         if errors.is_empty() {
             Ok(())
@@ -675,6 +707,7 @@ impl<'a> PackageActivator<'a> {
 
         let updated_package = prepared.activate_payload(self.paths)?;
         let mut activated_paths: Vec<_> = updated_package.install_path.iter().cloned().collect();
+        let mut completion_backups = Vec::new();
         let mut units_attempted = false;
         let activation_result = (|| {
             let links = SymlinkManager::new(&self.paths.state.symlinks_dir);
@@ -686,7 +719,12 @@ impl<'a> PackageActivator<'a> {
                 );
             }
 
-            prepared.install_completions(self.paths, &mut activated_paths)?;
+            prepared.install_completions(
+                self.paths,
+                &prepared.workspace.root().join("backup"),
+                &mut completion_backups,
+                &mut activated_paths,
+            )?;
             units_attempted = true;
             UnitManager::new(self.paths)
                 .install(&updated_package, &prepared.workspace.units_dir)?;
@@ -698,9 +736,12 @@ impl<'a> PackageActivator<'a> {
         })();
 
         if let Err(error) = activation_result {
-            if let Err(cleanup) =
-                self.undo_activation(&updated_package.id, &activated_paths, units_attempted)
-            {
+            if let Err(cleanup) = self.undo_activation(
+                &updated_package.id,
+                &activated_paths,
+                &completion_backups,
+                units_attempted,
+            ) {
                 return Err(anyhow!(
                     "{error:#}. Additionally failed to undo partial install activation: {cleanup:#}"
                 ));
@@ -724,7 +765,12 @@ impl<'a> PackageActivator<'a> {
         };
 
         if let Err(error) = persist_result {
-            let _ = self.undo_activation(&updated_package.id, &activated_paths, units_attempted);
+            let _ = self.undo_activation(
+                &updated_package.id,
+                &activated_paths,
+                &completion_backups,
+                units_attempted,
+            );
 
             return Err(error).context(format!(
                 "Failed to save package '{}' to storage",
@@ -738,7 +784,12 @@ impl<'a> PackageActivator<'a> {
             .regenerate_paths(package_database, self.paths)
         {
             let _ = package_database.remove_package(&updated_package.id);
-            let _ = self.undo_activation(&updated_package.id, &activated_paths, units_attempted);
+            let _ = self.undo_activation(
+                &updated_package.id,
+                &activated_paths,
+                &completion_backups,
+                units_attempted,
+            );
 
             return Err(error).context(format!(
                 "Failed to refresh shell PATH after installing '{}'",
@@ -901,7 +952,12 @@ impl<'a> PackageActivator<'a> {
             }
         }
 
-        if let Err(error) = prepared.install_completions(self.paths, &mut backup.activated_paths) {
+        if let Err(error) = prepared.install_completions(
+            self.paths,
+            &backup.backup_dir,
+            &mut backup.moved_integrations,
+            &mut backup.activated_paths,
+        ) {
             return self.restore_after_failure(
                 backup,
                 error,
@@ -1001,6 +1057,7 @@ impl<'a> PackageActivator<'a> {
         if let Err(error) = self.undo_activation(
             &backup.previous_package.id,
             &backup.activated_paths,
+            &[],
             backup.units_attempted,
         ) {
             errors.push(format!("failed to undo replacement activation: {error:#}"));
@@ -1031,24 +1088,7 @@ impl<'a> PackageActivator<'a> {
             }
         }
 
-        for (original, stored) in backup.moved_integrations.iter().rev() {
-            if let Some(parent) = original.parent()
-                && let Err(error) = fs::create_dir_all(parent)
-            {
-                errors.push(format!(
-                    "failed to recreate integration directory '{}': {error:#}",
-                    parent.display()
-                ));
-                continue;
-            }
-
-            if let Err(error) = move_into_vacant_path(stored, original) {
-                errors.push(format!(
-                    "failed to restore integration '{}': {error:#}",
-                    original.display()
-                ));
-            }
-        }
+        restore_integrations(&backup.moved_integrations, &mut errors);
 
         if errors.is_empty()
             && let Err(error) = Self::remove_path_if_exists(&backup.backup_dir)
@@ -1363,7 +1403,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn upgrade_refreshes_managed_completions_and_preserves_custom_files() {
+    async fn install_and_upgrade_overwrite_completions_by_command_name() {
         use crate::services::integration::CompletionManager;
         use crate::services::packaging::{PackageProgressEvent, PackageRemover};
 
@@ -1371,15 +1411,21 @@ mod tests {
         let paths = test_support::upstream_paths(&root);
         fs::create_dir_all(&paths.state.symlinks_dir).unwrap();
         let mut db = PackageDatabase::open(&paths.metadata.packages_database_file).unwrap();
-        let prepared = stage_binary(&paths, "owner/tool", "tool", "tool.bin", b"payload");
-        let [managed, existing, ..] =
-            CompletionManager::new(&paths).package_completion_paths("tool");
+        let mut prepared = stage_binary(&paths, "owner/tool", "tool", "tool.bin", b"payload");
+        let mut helper = prepared.package.executables[0].clone();
+        helper.name = "helper".to_string();
+        prepared.package.executables.push(helper);
+        let completions = CompletionManager::new(&paths);
+        let [bash, fish, ..] = completions.package_completion_paths("tool");
+        let [legacy_helper, ..] = completions.package_completion_paths("helper");
         let [first, second, ..] = CompletionManager::with_paths(prepared.workspace.completions())
             .package_completion_paths("tool");
-        fs::create_dir_all(existing.parent().unwrap()).unwrap();
-        fs::write(&existing, b"user completion").unwrap();
+        fs::create_dir_all(fish.parent().unwrap()).unwrap();
+        fs::write(&fish, b"existing completion").unwrap();
+        let unrelated = fish.with_file_name("another-command.fish");
+        fs::write(&unrelated, b"another command's completion").unwrap();
         fs::write(first, b"staged completion").unwrap();
-        fs::write(second, b"conflicting staged completion").unwrap();
+        fs::write(second, b"staged fish completion").unwrap();
         let activator = PackageActivator::new(&paths);
         let package = activator
             .install_new(
@@ -1391,17 +1437,16 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(fs::read(&existing).unwrap(), b"user completion");
-        let edited_contents = fs::read_to_string(&managed)
-            .unwrap()
-            .replace("staged completion", "edited completion");
-        fs::write(&managed, format!("{edited_contents}# additional edit\n")).unwrap();
+        assert_eq!(fs::read(&bash).unwrap(), b"staged completion");
+        assert_eq!(fs::read(&fish).unwrap(), b"staged fish completion");
+        fs::write(&bash, b"edited completion\n").unwrap();
+        fs::write(&legacy_helper, b"old secondary completion").unwrap();
 
         let prepared = stage_binary(&paths, "owner/tool", "tool", "tool.bin", b"new payload");
         let [first, second, ..] = CompletionManager::with_paths(prepared.workspace.completions())
             .package_completion_paths("tool");
         fs::write(first, b"updated completion").unwrap();
-        fs::write(second, b"updated conflicting completion").unwrap();
+        fs::write(second, b"updated fish completion").unwrap();
         let replacement = activator
             .replace(
                 &package,
@@ -1413,18 +1458,60 @@ mod tests {
             .await
             .unwrap();
         let package = activator.persist(&mut db, replacement).unwrap();
-        assert!(
-            fs::read(&managed)
-                .unwrap()
-                .starts_with(b"updated completion\n")
-        );
-        assert_eq!(fs::read(&existing).unwrap(), b"user completion");
+        assert_eq!(fs::read(&bash).unwrap(), b"updated completion");
+        assert_eq!(fs::read(&fish).unwrap(), b"updated fish completion");
+        assert!(!legacy_helper.exists());
 
         PackageRemover::new(&paths)
             .remove_package_files(&package, &mut None::<fn(&str)>)
             .unwrap();
-        assert_eq!(fs::read(existing).unwrap(), b"user completion");
-        assert!(!managed.exists());
+        assert!(!bash.exists());
+        assert!(!fish.exists());
+        assert_eq!(
+            fs::read(unrelated).unwrap(),
+            b"another command's completion"
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn failed_install_restores_a_completion_it_overwrote() {
+        use crate::services::integration::CompletionManager;
+        use crate::services::packaging::PackageProgressEvent;
+
+        let root = test_support::temp_root("upstream-package-activation", "completion-rollback");
+        let paths = test_support::upstream_paths(&root);
+        fs::create_dir_all(&paths.state.symlinks_dir).unwrap();
+        let mut db = PackageDatabase::open(&paths.metadata.packages_database_file).unwrap();
+        let prepared = stage_binary(&paths, "owner/tool", "tool", "tool.bin", b"payload");
+        let [bash, fish, ..] = CompletionManager::new(&paths).package_completion_paths("tool");
+        fs::create_dir_all(bash.parent().unwrap()).unwrap();
+        fs::write(&bash, b"existing completion").unwrap();
+        fs::create_dir_all(&fish).unwrap();
+        let [first, second, ..] = CompletionManager::with_paths(prepared.workspace.completions())
+            .package_completion_paths("tool");
+        fs::write(first, b"staged completion").unwrap();
+        fs::write(second, b"staged fish completion").unwrap();
+
+        let result = PackageActivator::new(&paths)
+            .install_new(
+                &mut db,
+                prepared,
+                Some(false),
+                &mut None::<fn(&str)>,
+                &mut None::<fn(PackageProgressEvent)>,
+            )
+            .await;
+
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("non-file completion")
+        );
+        assert_eq!(fs::read(bash).unwrap(), b"existing completion");
+        assert!(fish.is_dir());
+        assert!(db.get_package("owner/tool").unwrap().is_none());
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -1594,11 +1681,7 @@ mod tests {
             .expect("activate new package");
 
         let active_path = paths.install.binaries_dir.join("tool");
-        assert!(
-            fs::read(installed_nushell)
-                .unwrap()
-                .starts_with(nushell_content)
-        );
+        assert_eq!(fs::read(installed_nushell).unwrap(), nushell_content);
         assert_eq!(updated.install_path.as_deref(), Some(active_path.as_path()));
         assert_eq!(
             fs::read(&active_path).expect("read active binary"),

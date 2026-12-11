@@ -60,7 +60,7 @@ impl<'a> PackageRemover<'a> {
                 .xdg_applications_dir
                 .join(format!("{package_name}.desktop")),
         );
-        paths.extend(CompletionManager::new(self.paths).owned_paths(&package.storage_key())?);
+        paths.extend(CompletionManager::new(self.paths).installed_paths(package));
         paths.extend(UnitManager::new(self.paths).backup_paths(&package.id)?);
         estimate_existing_paths(paths)
     }
@@ -229,11 +229,16 @@ impl<'a> PackageRemover<'a> {
 
         self.remove_runtime_link(package, message_callback)?;
 
-        for path in CompletionManager::new(self.paths).owned_paths(&package.storage_key())? {
-            fs::remove_file(&path).with_context(|| {
-                format!("Failed to remove completion file '{}'", path.display())
-            })?;
-            message!(message_callback, "Removed completion: {}", path.display());
+        for path in CompletionManager::new(self.paths).installed_paths(package) {
+            match fs::remove_file(&path) {
+                Ok(()) => message!(message_callback, "Removed completion: {}", path.display()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    return Err(error).with_context(|| {
+                        format!("Failed to remove completion file '{}'", path.display())
+                    });
+                }
+            }
         }
 
         Ok(())
