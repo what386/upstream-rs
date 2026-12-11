@@ -4,6 +4,15 @@
 
 _Generated on 2026-12-11_
 
+## 2.29.3 — 2026-12-11
+
+### Changes
+
+- fix: check direct and scraper updates using artifact metadata
+- fix: extract AppImages without execution and report progress
+- perf: extract only AppImage integration files during installation
+
+
 ## 2.29.2 — 2026-12-11
 
 ### Changes
