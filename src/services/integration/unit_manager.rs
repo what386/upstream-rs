@@ -185,14 +185,15 @@ impl<'a> UnitManager<'a> {
             let content = adapt_commands(&content, package);
             let content = format!("{}\n{content}", owner_marker(&package.id));
             let target = self.paths.integration.user_units_dir.join(&name);
-            if fs::symlink_metadata(&target).is_ok() {
+            let exists = crate::utils::filesystem::path_exists_no_follow(&target)?;
+            if exists && !is_owned_unit(&target, &package.id)? {
                 bail!(
                     "User unit '{}' already exists; leaving it unchanged",
                     target.display()
                 );
             }
 
-            units.push((name, content));
+            units.push((name, content, exists));
         }
 
         if units.is_empty() {
@@ -205,11 +206,23 @@ impl<'a> UnitManager<'a> {
         fs::create_dir_all(&self.paths.integration.user_units_dir)?;
         let mut created = Vec::new();
         let result = (|| {
-            for (name, content) in &units {
+            for (name, content, exists) in &units {
                 // Record ownership before touching the live path so partial activation is undoable.
                 fs::write(owned.join(name), content)?;
                 use std::io::Write;
                 let target = self.paths.integration.user_units_dir.join(name);
+                if *exists {
+                    anyhow::ensure!(
+                        is_owned_unit(&target, &package.id)?,
+                        "User unit '{}' changed ownership",
+                        target.display()
+                    );
+                    crate::utils::filesystem::atomic_ops::write_atomic(
+                        &target,
+                        content.as_bytes(),
+                    )?;
+                    continue;
+                }
                 let mut file = fs::OpenOptions::new()
                     .write(true)
                     .create_new(true)
@@ -233,7 +246,7 @@ impl<'a> UnitManager<'a> {
             return Err(error);
         }
 
-        Ok(units.into_iter().map(|(name, _)| name).collect())
+        Ok(units.into_iter().map(|(name, _, _)| name).collect())
     }
 
     /// Only return files bearing this package's ownership marker.
@@ -242,8 +255,7 @@ impl<'a> UnitManager<'a> {
             return Ok(Vec::new());
         }
 
-        let owned = self.package_dir(id);
-        let entries = match fs::read_dir(&owned) {
+        let entries = match fs::read_dir(&self.paths.integration.user_units_dir) {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(error.into()),
@@ -252,20 +264,8 @@ impl<'a> UnitManager<'a> {
         let mut paths = Vec::new();
         for entry in entries {
             let entry = entry?;
-            if !entry.file_type()?.is_file() || !unit_filename(&entry.path()) {
-                continue;
-            }
-
-            let target = self
-                .paths
-                .integration
-                .user_units_dir
-                .join(entry.file_name());
-
-            if fs::symlink_metadata(&target)
-                .is_ok_and(|meta| meta.is_file() && !meta.file_type().is_symlink())
-                && fs::read_to_string(&target)?.lines().next() == Some(owner_marker(id).as_str())
-            {
+            let target = entry.path();
+            if unit_filename(&target) && is_owned_unit(&target, id)? {
                 paths.push(target);
             }
         }
@@ -443,6 +443,31 @@ fn owner_marker(id: &str) -> String {
     format!("# Managed by upstream: {id}")
 }
 
+fn is_owned_unit(path: &Path, id: &str) -> Result<bool> {
+    use std::io::{BufRead, BufReader};
+
+    if !fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file()) {
+        return Ok(false);
+    }
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+            ) =>
+        {
+            return Ok(false);
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let mut first = String::new();
+    match BufReader::new(file).read_line(&mut first) {
+        Ok(_) => Ok(first.trim_end_matches(['\r', '\n']) == owner_marker(id)),
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidData => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
 pub(crate) fn unit_filename(path: &Path) -> bool {
     matches!(
         path.extension().and_then(|s| s.to_str()),
@@ -940,6 +965,35 @@ mod tests {
         );
 
         assert!(manager.installed_paths(&package.id).unwrap().is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn reinstall_replaces_owned_unit_without_a_saved_copy() {
+        let root = test_support::temp_root("upstream-unit-test", "stale-owned");
+        let paths = test_support::upstream_paths(&root);
+        let package = package(&paths);
+        let stage = root.join("stage");
+        write(&stage, "tool.service", SERVICE);
+        write(
+            &paths.integration.user_units_dir,
+            "tool.service",
+            &format!("{}\nold contents", super::owner_marker(&package.id)),
+        );
+        let manager = UnitManager::new(&paths);
+        let target = paths.integration.user_units_dir.join("tool.service");
+        assert_eq!(
+            manager.installed_paths(&package.id).unwrap(),
+            std::slice::from_ref(&target)
+        );
+        manager.install(&package, &stage).unwrap();
+        assert!(
+            !fs::read_to_string(&target)
+                .unwrap()
+                .contains("old contents")
+        );
+        assert!(manager.remove(&package.id).unwrap());
+        assert!(!target.exists());
         fs::remove_dir_all(root).unwrap();
     }
 
