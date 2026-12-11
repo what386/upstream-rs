@@ -6,6 +6,7 @@
 use std::{
     fs,
     path::{Path, PathBuf},
+    process::Command,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -62,8 +63,8 @@ fn build_fixture<P: BuildProfileHandler>(
     name: &str,
     target_hint: &str,
     expected_artifact: &str,
-) {
-    let (workspace, _cleanup) = copy_fixture(name);
+) -> (PathBuf, impl Drop) {
+    let (workspace, cleanup) = copy_fixture(name);
     let mut callback = None;
 
     assert!(profile.detect(&workspace));
@@ -84,6 +85,30 @@ fn build_fixture<P: BuildProfileHandler>(
         "missing artifact at {}",
         artifact.display()
     );
+    (artifact.clone(), cleanup)
+}
+
+fn assert_dotnet_launches(fixture: &str) {
+    let (artifact, _cleanup) =
+        build_fixture(DotnetProfile, fixture, "friendly-dotnet", "dotnet-fixture");
+    let isolated = artifact.parent().unwrap().join("isolated");
+    fs::create_dir(&isolated).unwrap();
+    let installed = isolated.join("dotnet-fixture");
+    fs::copy(&artifact, &installed).unwrap();
+    let result = Command::new(installed)
+        .current_dir(&isolated)
+        .env("DOTNET_BUNDLE_EXTRACT_BASE_DIR", isolated.join("cache"))
+        .output()
+        .expect("run standalone .NET artifact");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&result.stdout).trim(),
+        "dotnet fixture"
+    );
 }
 
 #[test]
@@ -103,22 +128,12 @@ fn builds_a_real_go_repository() {
 
 #[test]
 fn builds_a_real_dotnet_repository() {
-    build_fixture(
-        DotnetProfile,
-        "dotnet-sln",
-        "friendly-dotnet",
-        "dotnet-fixture",
-    );
+    assert_dotnet_launches("dotnet-sln");
 }
 
 #[test]
 fn builds_a_real_dotnet_slnx_repository() {
-    build_fixture(
-        DotnetProfile,
-        "dotnet-slnx",
-        "friendly-dotnet",
-        "dotnet-fixture",
-    );
+    assert_dotnet_launches("dotnet-slnx");
 }
 
 #[test]

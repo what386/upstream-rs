@@ -65,7 +65,6 @@ impl<'a> SignatureVerifier<'a> {
 
         let mut saw_targeted_signature = false;
         let mut saw_invalid_signature = false;
-        let mut saw_no_trusted_key = false;
 
         for signature_asset in find_signature_assets(release, asset_filename) {
             let Some(target) = self
@@ -97,23 +96,27 @@ impl<'a> SignatureVerifier<'a> {
 
             let signature_contents = read_utf8_or_utf16(&signature_path)?;
 
-            let target_bytes = if trusted_keys.minisign_public_keys.is_empty()
-                && trusted_keys.cosign_public_keys.is_empty()
-            {
-                Vec::new()
+            let name = signature_asset.name.to_ascii_lowercase();
+            let minisign = name.ends_with(".minisig")
+                || (!name.ends_with(".cosign.sig")
+                    && (signature_contents.starts_with("untrusted comment:")
+                        || minisign_verify::Signature::decode(&signature_contents).is_ok()));
+            let has_keys = if minisign {
+                !trusted_keys.minisign_public_keys.is_empty()
             } else {
-                read_asset_bytes(&target.path)?
+                !trusted_keys.cosign_public_keys.is_empty()
             };
-            let minisign_status = verify_minisign_signature(
-                &target_bytes,
-                &signature_contents,
-                &trusted_keys.minisign_public_keys,
-            );
-            let cosign_status = if matches!(
-                minisign_status,
-                SignatureVerificationStatus::Verified { .. }
-            ) {
-                SignatureVerificationStatus::NotChecked
+            if !has_keys {
+                continue;
+            }
+
+            let target_bytes = read_asset_bytes(&target.path)?;
+            let status = if minisign {
+                verify_minisign_signature(
+                    &target_bytes,
+                    &signature_contents,
+                    &trusted_keys.minisign_public_keys,
+                )
             } else {
                 verify_cosign_signature(
                     &target_bytes,
@@ -122,53 +125,24 @@ impl<'a> SignatureVerifier<'a> {
                 )
             };
 
-            if let SignatureVerificationStatus::Verified { scheme, key_id, .. } = if matches!(
-                minisign_status,
-                SignatureVerificationStatus::Verified { .. }
-            ) {
-                &minisign_status
-            } else {
-                &cosign_status
-            } {
-                if target.is_manifest {
-                    verify_signed_manifest(asset_path, target_bytes).await?;
+            match status {
+                SignatureVerificationStatus::Verified { scheme, key_id, .. } => {
+                    if target.is_manifest {
+                        verify_signed_manifest(asset_path, target_bytes).await?;
+                    }
+                    return Ok(SignatureVerificationStatus::Verified {
+                        scheme,
+                        key_id,
+                        signature_asset: signature_asset.name.clone(),
+                    });
                 }
-                return Ok(SignatureVerificationStatus::Verified {
-                    scheme: *scheme,
-                    key_id: key_id.clone(),
-                    signature_asset: signature_asset.name.clone(),
-                });
+                SignatureVerificationStatus::InvalidSignature => saw_invalid_signature = true,
+                _ => {}
             }
-
-            let minisign_attempted = !trusted_keys.minisign_public_keys.is_empty();
-            let cosign_attempted = !trusted_keys.cosign_public_keys.is_empty();
-
-            saw_no_trusted_key |= (minisign_attempted
-                && matches!(
-                    minisign_status,
-                    SignatureVerificationStatus::NoTrustedKeyMatched
-                ))
-                || (cosign_attempted
-                    && matches!(
-                        cosign_status,
-                        SignatureVerificationStatus::NoTrustedKeyMatched
-                    ));
-
-            saw_invalid_signature |= (minisign_attempted
-                && matches!(
-                    minisign_status,
-                    SignatureVerificationStatus::InvalidSignature
-                ))
-                || (cosign_attempted
-                    && matches!(cosign_status, SignatureVerificationStatus::InvalidSignature));
         }
 
         if !saw_targeted_signature {
             return Ok(SignatureVerificationStatus::MissingSignature);
-        }
-
-        if saw_no_trusted_key {
-            return Ok(SignatureVerificationStatus::NoTrustedKeyMatched);
         }
 
         if saw_invalid_signature {
@@ -446,6 +420,10 @@ mod tests {
                 key_id: Some(ref id),
                 ..
             } if id == "k-good"
+        ));
+        assert!(matches!(
+            verify_minisign_signature(b"modified payload", &signature, &keys),
+            SignatureVerificationStatus::InvalidSignature
         ));
     }
 

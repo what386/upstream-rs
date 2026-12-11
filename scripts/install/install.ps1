@@ -264,7 +264,8 @@ function Test-UpstreamPackageInstalled {
         return $false
     }
 
-    return [bool]($packages | Where-Object { $_.id -eq "upstream" } | Select-Object -First 1)
+    $packageId = "github:${GITHUB_USER}/${GITHUB_REPO}"
+    return [bool]($packages | Where-Object { $_.id -eq $packageId } | Select-Object -First 1)
 }
 
 function Install-UpstreamIfMissing {
@@ -275,7 +276,7 @@ function Install-UpstreamIfMissing {
     if (Test-UpstreamPackageInstalled -Binary $Binary) {
         Write-ColorOutput "Managed upstream package already present; skipping package install." $GREEN
     } else {
-        Invoke-UpstreamCommand -Binary $Binary -Arguments @("--yes", "install", "what386/upstream-rs", "-k", "win-exe")
+        Invoke-UpstreamCommand -Binary $Binary -Arguments @("--yes", "install", "$GITHUB_USER/$GITHUB_REPO", "-k", "win-exe")
     }
 }
 
@@ -285,7 +286,6 @@ function Main {
     $ARCH = Detect-Arch
 
     if ($ARCH -eq "unknown") {
-        Write-ColorOutput "Error: Unsupported architecture" $RED
         Write-Host "Debug info:"
         Write-Host "  PROCESSOR_ARCHITECTURE: $env:PROCESSOR_ARCHITECTURE"
         Write-Host "  PROCESSOR_ARCHITEW6432: $env:PROCESSOR_ARCHITEW6432"
@@ -294,17 +294,12 @@ function Main {
         } catch {
             Write-Host "  RuntimeInformation: Not available"
         }
-        exit 1
+        throw "Unsupported architecture"
     }
 
     Write-Host "Detected Architecture: $ARCH"
 
-    try {
-        Install-VisualCppRuntimeIfMissing -Architecture $ARCH
-    } catch {
-        Write-ColorOutput "Error: $_" $RED
-        exit 1
-    }
+    Install-VisualCppRuntimeIfMissing -Architecture $ARCH
 
     $ASSET_NAME = "${BINARY_NAME}-${ARCH}-pc-windows-msvc.exe"
     $DOWNLOAD_URL = "https://github.com/${GITHUB_USER}/${GITHUB_REPO}/releases/latest/download/${ASSET_NAME}"
@@ -337,10 +332,6 @@ function Main {
         Install-UpstreamIfMissing -Binary $TMP_FILE
 
         Write-ColorOutput "Installation complete!" $GREEN
-    }
-    catch {
-        Write-ColorOutput "Error: $_" $RED
-        exit 1
     }
     finally {
         if (Test-Path $TMP_DIR) {

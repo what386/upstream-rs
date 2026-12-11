@@ -197,10 +197,14 @@ impl<'a> TrustVerifier<'a> {
     }
 
     fn should_verify_signature(&self) -> bool {
-        matches!(
-            self.trust_mode,
-            TrustMode::BestEffort | TrustMode::Signature | TrustMode::All
-        )
+        match self.trust_mode {
+            TrustMode::BestEffort => {
+                !self.trusted_keys.minisign_public_keys.is_empty()
+                    || !self.trusted_keys.cosign_public_keys.is_empty()
+            }
+            TrustMode::Signature | TrustMode::All => true,
+            _ => false,
+        }
     }
 
     fn enforce_policy(
@@ -210,10 +214,7 @@ impl<'a> TrustVerifier<'a> {
     ) -> Result<()> {
         match self.trust_mode {
             TrustMode::None => Ok(()),
-            TrustMode::BestEffort => {
-                self.enforce_signature_attempt_result(signature)?;
-                Ok(())
-            }
+            TrustMode::BestEffort => self.enforce_signature_attempt_result(signature),
             TrustMode::Checksum => {
                 if !matches!(checksum, ChecksumVerificationStatus::Verified) {
                     return Err(anyhow!(
@@ -271,6 +272,11 @@ impl<'a> TrustVerifier<'a> {
             SignatureVerificationStatus::InvalidSignature => Err(anyhow!(
                 "Signature verification failed: signature is invalid"
             )),
+            SignatureVerificationStatus::NoTrustedKeyMatched
+                if self.trust_mode == TrustMode::BestEffort =>
+            {
+                Ok(())
+            }
             SignatureVerificationStatus::NoTrustedKeyMatched => Err(anyhow!(
                 "Signature verification failed: no configured trusted key matched"
             )),
@@ -280,7 +286,7 @@ impl<'a> TrustVerifier<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::TrustVerifier;
+    use super::{ChecksumVerificationStatus, SignatureVerificationStatus, TrustVerifier};
     use crate::{
         models::common::enums::TrustMode, providers::provider_manager::ProviderManager,
         services::trust::TrustedSignatureKeys,
@@ -317,14 +323,31 @@ mod tests {
     }
 
     #[test]
-    fn all_and_best_effort_attempt_both_verifiers() {
+    fn all_requires_both_verifiers_and_best_effort_skips_signatures_without_keys() {
         with_verifier(TrustMode::All, |verifier| {
             assert!(verifier.should_verify_checksum());
             assert!(verifier.should_verify_signature());
         });
         with_verifier(TrustMode::BestEffort, |verifier| {
             assert!(verifier.should_verify_checksum());
-            assert!(verifier.should_verify_signature());
+            assert!(!verifier.should_verify_signature());
         });
+    }
+
+    #[test]
+    fn best_effort_tolerates_missing_signers_and_rejects_invalid_signatures() {
+        let checksum = ChecksumVerificationStatus::Verified;
+        let missing_key = SignatureVerificationStatus::NoTrustedKeyMatched;
+        let invalid = SignatureVerificationStatus::InvalidSignature;
+        with_verifier(TrustMode::BestEffort, |verifier| {
+            assert!(verifier.enforce_policy(&checksum, &missing_key).is_ok());
+            assert!(verifier.enforce_policy(&checksum, &invalid).is_err());
+        });
+        for mode in [TrustMode::Signature, TrustMode::All] {
+            with_verifier(mode, |verifier| {
+                assert!(verifier.enforce_policy(&checksum, &missing_key).is_err());
+                assert!(verifier.enforce_policy(&checksum, &invalid).is_err());
+            });
+        }
     }
 }

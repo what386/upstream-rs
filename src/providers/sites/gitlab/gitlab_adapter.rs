@@ -4,7 +4,7 @@ use std::path::Path;
 
 use crate::models::common::Version;
 use crate::models::provider::{Asset, Release};
-use crate::providers::sites::ReleaseProvider;
+use crate::providers::sites::{ReleaseProvider, http::HttpClient};
 
 use super::gitlab_client::GitlabClient;
 use super::gitlab_dtos::GitlabReleaseDto;
@@ -108,6 +108,12 @@ impl GitlabAdapter {
         // Convert asset links to Assets
         for link in dto.assets.links {
             asset_id += 1;
+            let name = link
+                .direct_asset_url
+                .as_deref()
+                .and_then(Self::asset_name_from_url)
+                .or_else(|| Self::asset_name_from_url(&link.url))
+                .unwrap_or(link.name);
             let download_url = link.direct_asset_url.unwrap_or(link.url);
             let created_at = Self::parse_timestamp(&dto.created_at);
 
@@ -115,7 +121,7 @@ impl GitlabAdapter {
                 Asset::new(
                     download_url,
                     asset_id,
-                    link.name,
+                    name,
                     0, // GitLab doesn't provide size in link metadata
                     created_at,
                 )
@@ -154,6 +160,21 @@ impl GitlabAdapter {
             assets,
             version,
         }
+    }
+
+    fn asset_name_from_url(url: &str) -> Option<String> {
+        let url = reqwest::Url::parse(url).ok()?;
+        let name = HttpClient::percent_decode(url.path_segments()?.next_back()?);
+        let name = name.trim();
+        if matches!(
+            name.to_ascii_lowercase().as_str(),
+            "" | "." | ".." | "download" | "latest"
+        ) || name.contains(['/', '\\', ':'])
+            || name.chars().any(char::is_control)
+        {
+            return None;
+        }
+        Some(name.to_owned())
     }
 
     fn parse_timestamp(raw: &str) -> Timestamp {
@@ -262,14 +283,32 @@ mod tests {
             released_at: None,
             upcoming_release: Some(false),
             assets: GitlabAssetsDto {
-                count: 2,
-                links: vec![GitlabLinkDto {
-                    id: 1,
-                    name: "tool-linux.tar.gz".to_string(),
-                    url: "https://example.invalid/tool-linux.tar.gz".to_string(),
-                    direct_asset_url: None,
-                    link_type: None,
-                }],
+                count: 4,
+                links: vec![
+                    GitlabLinkDto {
+                        id: 1,
+                        name: "Linux download".to_string(),
+                        url: "https://example.invalid/download?id=1".to_string(),
+                        direct_asset_url: Some(
+                            "https://gitlab.example.invalid/releases/v1.9.0/downloads/tool%20linux.tar.gz?ref=v1".to_string(),
+                        ),
+                        link_type: None,
+                    },
+                    GitlabLinkDto {
+                        id: 2,
+                        name: "Windows download".to_string(),
+                        url: "https://example.invalid/tool-windows.zip#download".to_string(),
+                        direct_asset_url: Some("https://gitlab.example.invalid/download".to_string()),
+                        link_type: None,
+                    },
+                    GitlabLinkDto {
+                        id: 3,
+                        name: "checksums.txt".to_string(),
+                        url: "https://example.invalid/download?id=3".to_string(),
+                        direct_asset_url: None,
+                        link_type: None,
+                    },
+                ],
                 sources: vec![GitlabSourceDto {
                     format: "tar.gz".to_string(),
                     url: "https://example.invalid/source.tar.gz".to_string(),
@@ -279,7 +318,10 @@ mod tests {
 
         let release = adapter.convert_release(dto);
         assert_eq!(release.version.to_string(), "1.9.0");
-        assert_eq!(release.assets.len(), 2);
-        assert_eq!(release.assets[1].name, "source.tar.gz");
+        assert_eq!(release.assets.len(), 4);
+        assert_eq!(release.assets[0].name, "tool linux.tar.gz");
+        assert_eq!(release.assets[1].name, "tool-windows.zip");
+        assert_eq!(release.assets[2].name, "checksums.txt");
+        assert_eq!(release.assets[3].name, "source.tar.gz");
     }
 }

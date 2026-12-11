@@ -618,8 +618,15 @@ impl<'a> PackageInstaller<'a> {
                             );
                         }
                     }
-                    SignatureVerificationStatus::InvalidSignature
-                    | SignatureVerificationStatus::NoTrustedKeyMatched => {}
+                    SignatureVerificationStatus::InvalidSignature => {}
+                    SignatureVerificationStatus::NoTrustedKeyMatched => {
+                        message!(
+                            message_callback,
+                            "{}",
+                            style("Signature could not be verified with the configured keys")
+                                .yellow()
+                        );
+                    }
                 }
             }
         }

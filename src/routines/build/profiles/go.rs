@@ -11,17 +11,20 @@ use crate::routines::build::{
 pub struct GoProfile;
 
 impl GoProfile {
-    fn binary_name(target: &str) -> String {
-        let name = target.rsplit('/').next().unwrap_or(target);
-        #[cfg(windows)]
+    fn command_name(target: &str) -> &str {
+        let Some((parent, name)) = target.rsplit_once('/') else {
+            return target;
+        };
+        // Follow Go's default executable naming for major-version suffixes.
+        if let Some(version) = name.strip_prefix('v')
+            && !version.is_empty()
+            && !version.starts_with('0')
+            && version != "1"
+            && version.bytes().all(|byte| byte.is_ascii_digit())
         {
-            format!("{name}.exe")
+            return parent.rsplit('/').next().unwrap_or(parent);
         }
-
-        #[cfg(not(windows))]
-        {
-            name.to_string()
-        }
+        name
     }
 
     fn find_project_dir(workspace: &Path) -> Option<PathBuf> {
@@ -64,7 +67,7 @@ impl GoProfile {
             [command] => Ok(command.clone()),
             commands => commands
                 .iter()
-                .find(|command| command.rsplit('/').next() == Some(preferred_name))
+                .find(|command| Self::command_name(command) == preferred_name)
                 .cloned()
                 .ok_or_else(|| {
                     anyhow!(
@@ -118,9 +121,10 @@ impl BuildProfileHandler for GoProfile {
         })?;
 
         let target = Self::command_target(&project_dir, package_name)?;
-        let artifact = project_dir
-            .join(".upstream-build")
-            .join(Self::binary_name(&target));
+        let name = Self::command_name(&target);
+        #[cfg(windows)]
+        let name = format!("{name}.exe");
+        let artifact = project_dir.join(".upstream-build").join(name);
 
         if let Some(parent) = artifact.parent() {
             std::fs::create_dir_all(parent).context(format!(

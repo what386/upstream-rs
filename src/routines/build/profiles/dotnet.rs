@@ -137,6 +137,7 @@ impl BuildProfileHandler for DotnetProfile {
         ))?;
 
         emit_line_callback(line_callback, "Running dotnet publish ...");
+        // Bundle the app's publish files so the staged executable can run on its own.
         let status = run_command_with_line_callback(
             Command::new("dotnet")
                 .arg("publish")
@@ -146,6 +147,9 @@ impl BuildProfileHandler for DotnetProfile {
                 .arg("-o")
                 .arg(&publish_dir)
                 .arg("-p:UseAppHost=true")
+                .arg("--no-self-contained")
+                .arg("-p:PublishSingleFile=true")
+                .arg("-p:IncludeAllContentForSelfExtract=true")
                 .current_dir(project_dir),
             "Failed to run 'dotnet publish'. Is .NET SDK installed?",
             line_callback,

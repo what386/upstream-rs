@@ -11,16 +11,10 @@ pub fn verify_cosign_signature(
     }
 
     let signature = signature_contents.trim();
-    let mut saw_valid_key = false;
-    let mut saw_parse_error = false;
-
     for key in trusted_keys {
         let Ok(verification_key) = CosignVerificationKey::try_from_pem(key.key.as_bytes()) else {
-            saw_parse_error = true;
             continue;
         };
-
-        saw_valid_key = true;
 
         if verification_key
             .verify_signature(Signature::Base64Encoded(signature.as_bytes()), bytes)
@@ -34,11 +28,9 @@ pub fn verify_cosign_signature(
         }
     }
 
-    if !saw_valid_key && saw_parse_error {
-        SignatureVerificationStatus::InvalidSignature
-    } else {
-        SignatureVerificationStatus::NoTrustedKeyMatched
-    }
+    // A detached Cosign signature carries no key ID to distinguish a missing signer
+    // from verification failure against the configured keys.
+    SignatureVerificationStatus::InvalidSignature
 }
 
 #[cfg(test)]
@@ -61,14 +53,11 @@ mod tests {
         let signature: DerSignature = signing_key.sign(bytes);
         let signature = BASE64_STANDARD.encode(signature.to_bytes());
 
-        let status = verify_cosign_signature(
-            bytes,
-            &signature,
-            &[CosignPublicKey {
-                id: Some("fixture".to_string()),
-                key: public_key,
-            }],
-        );
+        let keys = [CosignPublicKey {
+            id: Some("fixture".to_string()),
+            key: public_key,
+        }];
+        let status = verify_cosign_signature(bytes, &signature, &keys);
 
         assert!(matches!(
             status,
@@ -77,6 +66,10 @@ mod tests {
                 key_id: Some(ref id),
                 ..
             } if id == "fixture"
+        ));
+        assert!(matches!(
+            verify_cosign_signature(b"modified payload", &signature, &keys),
+            SignatureVerificationStatus::InvalidSignature
         ));
     }
 }

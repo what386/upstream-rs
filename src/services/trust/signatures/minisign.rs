@@ -1,5 +1,5 @@
 use super::{MinisignPublicKey, SignatureScheme, SignatureVerificationStatus};
-use minisign_verify::{PublicKey, Signature};
+use minisign_verify::{Error, PublicKey, Signature};
 
 pub fn verify_minisign_signature(
     bytes: &[u8],
@@ -19,12 +19,16 @@ pub fn verify_minisign_signature(
             continue;
         };
 
-        if public_key.verify(bytes, &signature, false).is_ok() {
-            return SignatureVerificationStatus::Verified {
-                scheme: SignatureScheme::Minisign,
-                key_id: key.id.clone(),
-                signature_asset: String::new(),
-            };
+        match public_key.verify(bytes, &signature, false) {
+            Ok(()) => {
+                return SignatureVerificationStatus::Verified {
+                    scheme: SignatureScheme::Minisign,
+                    key_id: key.id.clone(),
+                    signature_asset: String::new(),
+                };
+            }
+            Err(Error::UnexpectedKeyId) => continue,
+            Err(_) => return SignatureVerificationStatus::InvalidSignature,
         }
     }
 
