@@ -9,7 +9,7 @@ import tarfile
 import unittest
 import zipfile
 
-from tests.framework.commands import run_upstream
+from tests.framework.commands import run_upstream, run_upstream_json
 from tests.framework.environment import reset_fakehome, upstream_binary
 from tests.framework.packages import package_from_list, package_path, package_version
 from tests.framework.server import Server, platform_archive_suffix
@@ -65,6 +65,14 @@ class DirectInstallTests(unittest.TestCase):
                     capture_output=True,
                 )
                 self.assertTrue(result.stdout.startswith("fixture-tool 1.0.0"), result.stdout)
+
+            package_id = package["id"]
+            settings = run_upstream_json("package", "get", package_id)
+            self.assertEqual(settings["trust_mode"], "None")
+
+            run_upstream("upgrade", package_id, "--force", "--yes")
+            settings = run_upstream_json("package", "get", package_id)
+            self.assertEqual(settings["trust_mode"], "None")
         finally:
             server.close()
 

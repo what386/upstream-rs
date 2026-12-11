@@ -91,6 +91,20 @@ class StateMutationTests(unittest.TestCase):
     def test_state_mutations(self) -> None:
         scenario()
 
+    def test_install_requires_confirmation_before_resolving_the_version(self) -> None:
+        reset_fakehome()
+
+        args = ("install", f"fixture/{PACKAGE}", "--semver", "invalid")
+        result = run_upstream_result(*args)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Confirmation required for non-interactive input", result.stderr)
+
+        for flag in ("--yes", "--dry-run"):
+            with self.subTest(flag=flag):
+                result = run_upstream_result(*args, flag)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Invalid semantic version 'invalid'", result.stderr)
+
     def test_install_rejects_an_installed_package_before_resolving_the_version(self) -> None:
         reset_fakehome()
         seed_installed_package()

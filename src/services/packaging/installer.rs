@@ -168,6 +168,8 @@ impl<'a> PackageInstaller<'a> {
     {
         self.ensure_name_available(package_database, &plan.package.id)?;
         let add_entry = plan.add_entry;
+        let trust_mode =
+            matches!(&plan.source, PlannedInstallSource::Release { .. }).then_some(plan.trust_mode);
         let installed = self
             .materialize_install(
                 trusted_keys,
@@ -180,10 +182,11 @@ impl<'a> PackageInstaller<'a> {
 
         let prepared = PreparedInstall::new(installed, self.take_workspace()?);
         PackageActivator::new(self.paths)
-            .install_new(
+            .install_new_with_settings(
                 package_database,
                 prepared,
                 add_entry,
+                trust_mode,
                 message_callback,
                 progress_callback,
             )
