@@ -1,13 +1,13 @@
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use anyhow::{Context, Result, anyhow, ensure};
 use jiff::Timestamp;
 
-use crate::application::cancellation;
 use crate::models::common::enums::{Channel, Provider};
 use crate::models::common::version::Version;
 use crate::models::provider::Release;
+use crate::routines::subprocess::run_command_output;
 
 use super::downloader::{SourceDownload, SourceDownloader, cache_key};
 
@@ -284,29 +284,6 @@ fn git_output<const N: usize>(cwd: Option<&Path>, args: [&str; N]) -> Result<Str
         output.status,
         String::from_utf8_lossy(&output.stderr).trim()
     ))
-}
-
-fn run_command_output(command: &mut Command) -> Result<std::process::Output> {
-    command.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = command.spawn().context("Failed to execute command")?;
-    loop {
-        if cancellation::is_requested() {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(cancellation::Cancelled.into());
-        }
-
-        if let Some(status) = child.try_wait()? {
-            let output = child
-                .wait_with_output()
-                .context("Failed to collect command output")?;
-
-            debug_assert_eq!(output.status, status);
-            return Ok(output);
-        }
-
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
 }
 
 #[cfg(test)]

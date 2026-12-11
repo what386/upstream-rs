@@ -1,0 +1,174 @@
+use std::{
+    io::{self, BufRead, BufReader, Read},
+    process::{Command, ExitStatus, Output, Stdio},
+    sync::mpsc,
+    thread,
+    time::Duration,
+};
+
+use anyhow::{Context, Result};
+
+use crate::application::cancellation::{self, Cancellation};
+
+const POLL_INTERVAL: Duration = Duration::from_millis(50);
+
+#[derive(Clone, Copy)]
+enum Stream {
+    Stdout,
+    Stderr,
+}
+
+pub(super) fn run_command_output(command: &mut Command) -> Result<Output> {
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+    let status = run_command(
+        command,
+        &cancellation::current(),
+        |stream, bytes| match stream {
+            Stream::Stdout => stdout.extend_from_slice(bytes),
+            Stream::Stderr => stderr.extend_from_slice(bytes),
+        },
+    )?;
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
+pub fn run_command_with_line_callback(
+    command: &mut Command,
+    context: &str,
+    line_callback: &mut Option<&mut dyn FnMut(&str)>,
+) -> Result<ExitStatus> {
+    command.stdin(Stdio::null());
+    run_command(command, &cancellation::current(), |_, bytes| {
+        if let Some(callback) = line_callback.as_deref_mut() {
+            let line = match bytes.strip_suffix(b"\n") {
+                Some(line) => line.strip_suffix(b"\r").unwrap_or(line),
+                None => bytes,
+            };
+            callback(&String::from_utf8_lossy(line));
+        }
+    })
+    .with_context(|| context.to_owned())
+}
+
+fn read_stream(
+    pipe: impl Read + Send + 'static,
+    stream: Stream,
+    sender: mpsc::Sender<(Stream, io::Result<Vec<u8>>)>,
+) {
+    thread::spawn(move || {
+        let mut reader = BufReader::new(pipe);
+        loop {
+            let mut bytes = Vec::new();
+            let result = match reader.read_until(b'\n', &mut bytes) {
+                Ok(0) => break,
+                Ok(_) => Ok(bytes),
+                Err(error) => {
+                    let _ = sender.send((stream, Err(error)));
+                    break;
+                }
+            };
+            if sender.send((stream, result)).is_err() {
+                break;
+            }
+        }
+    });
+}
+
+fn run_command(
+    command: &mut Command,
+    cancellation: &Cancellation,
+    mut on_output: impl FnMut(Stream, &[u8]),
+) -> Result<ExitStatus> {
+    cancellation.check()?;
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("Failed to execute command")?;
+    let (sender, receiver) = mpsc::channel();
+    read_stream(
+        child.stdout.take().expect("piped stdout"),
+        Stream::Stdout,
+        sender.clone(),
+    );
+    read_stream(
+        child.stderr.take().expect("piped stderr"),
+        Stream::Stderr,
+        sender,
+    );
+
+    let result = (|| {
+        loop {
+            cancellation.check()?;
+            match receiver.recv_timeout(POLL_INTERVAL) {
+                Ok((stream, bytes)) => {
+                    on_output(stream, &bytes.context("Failed to read command output")?);
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+
+        loop {
+            cancellation.check()?;
+            if let Some(status) = child.try_wait().context("Failed to wait for command")? {
+                return Ok(status);
+            }
+            thread::sleep(POLL_INTERVAL);
+        }
+    })();
+    if result.is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    result
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capture_drains_both_pipes_and_preserves_status_and_bytes() {
+        let (sender, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            let mut command = Command::new("sh");
+            command.args([
+                "-c",
+                "head -c 262144 /dev/zero; head -c 262144 /dev/zero >&2; printf 'out'; printf 'err' >&2; exit 7",
+            ]);
+            let _ = sender.send(run_command_output(&mut command));
+        });
+        let output = receiver
+            .recv_timeout(Duration::from_secs(5))
+            .expect("child should finish after both pipes are drained")
+            .expect("capture child output");
+        assert_eq!(output.status.code(), Some(7));
+        assert_eq!(output.stdout.len(), 262_147);
+        assert_eq!(output.stderr.len(), 262_147);
+        assert!(output.stdout.ends_with(b"out"));
+        assert!(output.stderr.ends_with(b"err"));
+    }
+
+    #[test]
+    fn runner_can_cancel_a_child_that_closes_its_output_pipes() {
+        let cancellation = Cancellation::new();
+        let signal = cancellation.clone();
+        let interrupter = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(150));
+            signal.request();
+        });
+
+        let mut command = Command::new("sh");
+        command.args(["-c", "exec sleep 5 >&- 2>&-"]);
+        let error =
+            run_command(&mut command, &cancellation, |_, _| {}).expect_err("interrupted child");
+
+        interrupter.join().expect("request cancellation");
+        assert!(error.is::<cancellation::Cancelled>());
+    }
+}

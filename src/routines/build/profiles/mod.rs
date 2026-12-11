@@ -1,16 +1,10 @@
-use std::{
-    io::{BufRead, BufReader},
-    path::{Path, PathBuf},
-    process::{Command, ExitStatus, Stdio},
-    sync::mpsc,
-    thread,
-    time::Duration,
-};
+use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 
-use crate::application::cancellation;
 use crate::routines::build::BuildProfile;
+
+pub use crate::routines::subprocess::run_command_with_line_callback;
 
 pub mod cmake;
 pub mod dotnet;
@@ -37,70 +31,6 @@ pub trait BuildProfileHandler {
         package_name: &str,
         line_callback: &mut Option<&mut dyn FnMut(&str)>,
     ) -> Result<Vec<PathBuf>>;
-}
-
-pub fn run_command_with_line_callback(
-    command: &mut Command,
-    context: &str,
-    line_callback: &mut Option<&mut dyn FnMut(&str)>,
-) -> Result<ExitStatus> {
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-
-    let mut child = command.spawn().context(context.to_string())?;
-    let (tx, rx) = mpsc::channel();
-
-    if let Some(stdout) = child.stdout.take() {
-        let tx = tx.clone();
-        thread::spawn(move || {
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                let _ = tx.send(line);
-            }
-        });
-    }
-
-    if let Some(stderr) = child.stderr.take() {
-        let tx = tx.clone();
-        thread::spawn(move || {
-            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                let _ = tx.send(line);
-            }
-        });
-    }
-
-    drop(tx);
-
-    loop {
-        if cancellation::is_requested() {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(crate::application::cancellation::Cancelled.into());
-        }
-
-        match rx.recv_timeout(Duration::from_millis(50)) {
-            Ok(line) => {
-                if let Some(callback) = line_callback.as_deref_mut() {
-                    callback(&line);
-                }
-            }
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                if let Some(status) = child.try_wait()? {
-                    for line in rx.try_iter() {
-                        if let Some(callback) = line_callback.as_deref_mut() {
-                            callback(&line);
-                        }
-                    }
-
-                    return Ok(status);
-                }
-            }
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                return child.wait().context(context.to_string());
-            }
-        }
-    }
 }
 
 pub fn emit_line_callback(line_callback: &mut Option<&mut dyn FnMut(&str)>, line: impl AsRef<str>) {

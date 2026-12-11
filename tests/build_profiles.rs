@@ -4,7 +4,7 @@
 #![cfg(target_os = "linux")]
 
 use std::{
-    fs,
+    env, fs, io,
     path::{Path, PathBuf},
     process::Command,
     time::{SystemTime, UNIX_EPOCH},
@@ -15,6 +15,24 @@ use upstream_rs::routines::build::profiles::{
     rust::RustProfile, zig::ZigProfile,
 };
 use walkdir::WalkDir;
+
+fn tool_available(tool: &str) -> bool {
+    let path = env::var_os("PATH").unwrap_or_else(|| "/bin:/usr/bin".into());
+    let available = env::split_paths(&path).any(|directory| {
+        match fs::symlink_metadata(directory.join(tool)) {
+            // A broken link or non-executable file is present and should fail the build.
+            Ok(metadata) => !metadata.is_dir(),
+            Err(error) => !matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ),
+        }
+    });
+    if !available {
+        eprintln!("Skipping source-build fixture: {tool} is missing from PATH");
+    }
+    available
+}
 
 fn fixture_path(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -90,6 +108,9 @@ fn build_fixture<P: BuildProfileHandler>(
 }
 
 fn assert_dotnet_launches(fixture: &str) {
+    if !tool_available("dotnet") {
+        return;
+    }
     let (artifact, _cleanup) =
         build_fixture(DotnetProfile, fixture, "friendly-dotnet", "dotnet-fixture");
 
@@ -127,7 +148,9 @@ fn builds_a_real_virtual_workspace_member() {
 
 #[test]
 fn builds_a_real_go_repository() {
-    build_fixture(GoProfile, "go", "friendly-go", "fixture-go");
+    if tool_available("go") {
+        build_fixture(GoProfile, "go", "friendly-go", "fixture-go");
+    }
 }
 
 #[test]
@@ -142,7 +165,9 @@ fn builds_a_real_dotnet_slnx_repository() {
 
 #[test]
 fn builds_a_real_zig_repository() {
-    build_fixture(ZigProfile, "zig", "friendly-zig", "zig-fixture");
+    if tool_available("zig") {
+        build_fixture(ZigProfile, "zig", "friendly-zig", "zig-fixture");
+    }
 }
 
 #[test]
