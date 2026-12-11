@@ -27,11 +27,11 @@ pub struct AssetOptions {
     pub kind: Option<Filetype>,
 
     /// Match pattern for asset selection
-    #[arg(short = 'm', long, name = "match")]
+    #[arg(short = 'm', long, name = "match", alias = "match-pattern")]
     pub match_pattern: Option<String>,
 
     /// Exclude pattern for asset selection
-    #[arg(short = 'e', long, name = "exclude")]
+    #[arg(short = 'e', long, name = "exclude", alias = "exclude-pattern")]
     pub exclude_pattern: Option<String>,
 }
 

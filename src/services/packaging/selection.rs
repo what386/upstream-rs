@@ -88,6 +88,9 @@ impl<'a> AssetSelector<'a> {
     where
         H: FnMut(&str),
     {
+        if package.exclude_pattern.match_ratio(&descriptor.name) > 0.0 {
+            return Ok(None);
+        }
         if let Some(cb) = message_callback.as_mut() {
             cb(&format!(
                 "Inspecting DotSlash descriptor '{}'",
@@ -119,6 +122,9 @@ impl<'a> AssetSelector<'a> {
         let Ok(selected) = dotslash_parser::select_asset(&contents) else {
             return Ok(None);
         };
+        if package.exclude_pattern.match_ratio(&selected.filename) > 0.0 {
+            return Ok(None);
+        }
 
         if let Some(cb) = message_callback.as_mut() {
             cb(&format!(

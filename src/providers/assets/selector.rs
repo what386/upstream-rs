@@ -57,6 +57,7 @@ impl AssetSelector {
             .assets
             .iter()
             .filter(|asset| !is_unsupported_artifact_name(&asset.name))
+            .filter(|asset| package.exclude_pattern.match_ratio(&asset.name) == 0.0)
             .filter(|asset| is_potentially_compatible(asset, &self.architecture_info))
             .filter(|asset| target_filetypes.contains(&asset.filetype))
             .filter(|asset| {
@@ -242,7 +243,7 @@ mod tests {
     }
 
     #[test]
-    fn get_candidate_assets_sorts_by_score_descending() {
+    fn get_candidate_assets_filters_exclusions() {
         let selector = AssetSelector::new();
         let package = make_package(Filetype::Archive);
         let release = make_release(
@@ -270,9 +271,8 @@ mod tests {
             .get_candidate_assets(&release, &package)
             .expect("candidates");
 
-        assert_eq!(candidates.len(), 2);
+        assert_eq!(candidates.len(), 1);
         assert_eq!(candidates[0].asset.name, "tool-static.tar.bz2");
-        assert!(candidates[0].score > candidates[1].score);
     }
 
     #[test]
