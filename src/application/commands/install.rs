@@ -8,8 +8,8 @@ use crate::{
     models::{
         common::enums::{Channel, Filetype, Provider, TrustMode},
         upstream::{
-            HttpInstallSource, InstallPlan, InstallSource, Package, ReleaseInstallSource,
-            ReleaseSelector, config::AppConfig,
+            InstallPlan, InstallSource, Package, ReleaseInstallSource, ReleaseSelector,
+            config::AppConfig,
         },
     },
     output::{self, Status, TransactionRow, progress_name_width},
@@ -177,30 +177,6 @@ pub async fn run_plan(
                 InstallPlan {
                     desktop,
                     source: InstallSource::Build(source),
-                },
-                dry_run,
-                paths,
-                app_config,
-            )
-            .await
-        }
-        InstallSource::Http(HttpInstallSource {
-            url,
-            kind,
-            trust_mode,
-        }) => {
-            run_release_plan(
-                desktop,
-                ReleaseInstallSource {
-                    source: url,
-                    kind,
-                    provider: Some(Provider::Direct),
-                    base_url: None,
-                    channel: Channel::Stable,
-                    selector: ReleaseSelector::Latest,
-                    match_pattern: None,
-                    exclude_pattern: None,
-                    trust_mode,
                 },
                 dry_run,
                 paths,

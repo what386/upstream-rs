@@ -4,6 +4,7 @@ use std::path::Path;
 
 use crate::models::common::Version;
 use crate::models::provider::{Asset, Release};
+use crate::providers::shared::forge_client::{collect_newer_releases, parse_timestamp};
 use crate::providers::sites::{ReleaseProvider, http::HttpClient};
 
 use super::gitlab_client::GitlabClient;
@@ -57,40 +58,17 @@ impl GitlabAdapter {
         per_page: Option<u32>,
     ) -> Result<Vec<Release>> {
         let per_page = per_page.unwrap_or(20).min(100);
-        let mut page = 1;
-        let mut releases = Vec::new();
-
-        loop {
+        collect_newer_releases(per_page, from_version, from_published_at, async |page| {
             let batch = self
                 .client
                 .get_releases_page(project_path, per_page, page)
                 .await?;
-
-            if batch.is_empty() {
-                break;
-            }
-
-            let partial_page = batch.len() < per_page as usize;
-            let mut reached_from_version = false;
-            for dto in batch {
-                let release = self.convert_release(dto);
-                let is_newer = release.is_newer_than(from_version, from_published_at);
-                if !is_newer {
-                    reached_from_version = true;
-                    continue;
-                }
-
-                releases.push(release);
-            }
-
-            if reached_from_version || partial_page {
-                break;
-            }
-
-            page += 1;
-        }
-
-        Ok(releases)
+            Ok(batch
+                .into_iter()
+                .map(|dto| self.convert_release(dto))
+                .collect())
+        })
+        .await
     }
 
     pub async fn get_branch_head_sha(&self, project_path: &str, branch: &str) -> Result<String> {
@@ -116,7 +94,7 @@ impl GitlabAdapter {
                 .unwrap_or(link.name);
 
             let download_url = link.direct_asset_url.unwrap_or(link.url);
-            let created_at = Self::parse_timestamp(&dto.created_at);
+            let created_at = parse_timestamp(&dto.created_at);
 
             assets.push(
                 Asset::new(
@@ -134,7 +112,7 @@ impl GitlabAdapter {
         for source in dto.assets.sources {
             asset_id += 1;
             let name = format!("source.{}", source.format);
-            let created_at = Self::parse_timestamp(&dto.created_at);
+            let created_at = parse_timestamp(&dto.created_at);
 
             assets.push(
                 Asset::new(source.url, asset_id, name, 0, created_at).with_authenticated_download(),
@@ -146,9 +124,9 @@ impl GitlabAdapter {
 
         let published_at = dto
             .released_at
-            .as_ref()
-            .map(|s| Self::parse_timestamp(s))
-            .unwrap_or_else(|| Self::parse_timestamp(&dto.created_at));
+            .as_deref()
+            .map(parse_timestamp)
+            .unwrap_or_else(|| parse_timestamp(&dto.created_at));
 
         Release {
             id: asset_id, // GitLab doesn't have numeric release IDs
@@ -177,14 +155,6 @@ impl GitlabAdapter {
         }
 
         Some(name.to_owned())
-    }
-
-    fn parse_timestamp(raw: &str) -> Timestamp {
-        if raw.trim().is_empty() {
-            return Timestamp::MIN;
-        }
-
-        raw.parse::<Timestamp>().unwrap_or(Timestamp::MIN)
     }
 }
 
@@ -262,14 +232,6 @@ mod tests {
     use crate::providers::sites::gitlab::gitlab_dtos::{
         GitlabAssetsDto, GitlabLinkDto, GitlabReleaseDto, GitlabSourceDto,
     };
-    use jiff::Timestamp;
-
-    #[test]
-    fn parse_timestamp_handles_invalid_values() {
-        assert_eq!(GitlabAdapter::parse_timestamp(""), Timestamp::MIN);
-
-        assert_eq!(GitlabAdapter::parse_timestamp("bad-date"), Timestamp::MIN);
-    }
 
     #[test]
     fn convert_release_combines_links_and_sources_into_assets() {

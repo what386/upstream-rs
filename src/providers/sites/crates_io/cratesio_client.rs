@@ -1,6 +1,7 @@
 use crate::{
-    application::cancellation, models::upstream::config::DownloadConfig,
-    providers::shared::download_handler,
+    application::cancellation,
+    models::upstream::config::DownloadConfig,
+    providers::shared::{USER_AGENT, download_handler},
 };
 use anyhow::{Context, Result, bail};
 use reqwest::{Client, StatusCode, Url};
@@ -25,8 +26,7 @@ pub struct CratesIoClient {
 pub(super) fn http_client() -> Result<Client> {
     Ok(Client::builder()
         .user_agent(format!(
-            "upstream-rs/{} (https://github.com/what386/upstream-rs)",
-            env!("CARGO_PKG_VERSION")
+            "{USER_AGENT} (https://github.com/what386/upstream-rs)"
         ))
         .timeout(Duration::from_secs(60))
         .build()?)

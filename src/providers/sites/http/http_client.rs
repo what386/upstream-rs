@@ -5,9 +5,7 @@ use std::{path::Path, time::Instant};
 
 use crate::models::provider::Asset;
 use crate::models::upstream::config::DownloadConfig;
-use crate::providers::shared::download_handler;
-
-use crate::providers::shared::http_status;
+use crate::providers::shared::{USER_AGENT, download_handler, http_status};
 
 #[derive(Debug, Clone)]
 pub struct HttpAssetInfo {
@@ -100,17 +98,8 @@ impl HttpClient {
     }
 
     pub fn new(download_config: DownloadConfig) -> Result<Self> {
-        let mut headers = header::HeaderMap::new();
-
-        let user_agent = format!("{}/{}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
-        headers.insert(
-            header::USER_AGENT,
-            header::HeaderValue::from_str(&user_agent)
-                .context("Failed to create user agent header")?,
-        );
-
         let client = Client::builder()
-            .default_headers(headers)
+            .user_agent(USER_AGENT)
             .build()
             .context("Failed to build HTTP client")?;
 

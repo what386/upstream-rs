@@ -17,6 +17,6 @@ pub use icon_manager::IconManager;
 pub use launcher_manager::LauncherManager;
 pub use shell_manager::ShellManager;
 #[cfg(unix)]
-pub use shell_manager::{nushell_paths_file_contains_path, render_nushell_paths_file};
+pub use shell_manager::nushell_paths_file_contains_path;
 pub use symlink_manager::SymlinkManager;
 pub use unit_manager::UnitManager;

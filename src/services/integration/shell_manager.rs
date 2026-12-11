@@ -45,10 +45,9 @@ impl ShellManager {
             .ok()
             .ok_or_else(|| anyhow::anyhow!("Failed to lock PATH file for writing"))?;
 
-        let path_entries = derive_path_entries(package_database, paths)?;
-        package_database.replace_all_path_entries(&path_entries)?;
+        package_database.replace_all_path_entries(&[])?;
 
-        let rendered_paths = render_path_entries(&paths.state.symlinks_dir, &path_entries);
+        let rendered_paths = [paths.state.symlinks_dir.clone()];
         let posix_content = render_posix_paths_file(&rendered_paths);
         write_atomic(&self.paths_file, posix_content.as_bytes())
             .context("Failed to write paths file")?;
@@ -72,101 +71,6 @@ impl ShellManager {
     ) -> Result<()> {
         Ok(())
     }
-
-    /// Adds a package's installation path to PATH
-    pub fn add_to_paths(
-        &self,
-        package_database: &mut PackageDatabase,
-        package_name: &str,
-        install_path: &Path,
-    ) -> Result<()> {
-        #[cfg(not(unix))]
-        let _ = (package_database, package_name);
-
-        if !install_path.is_dir() {
-            anyhow::bail!(
-                "Package install directory not found: {}",
-                install_path.to_string_lossy()
-            );
-        }
-
-        #[cfg(unix)]
-        {
-            let _guard = paths_file_lock()
-                .lock()
-                .ok()
-                .ok_or_else(|| anyhow::anyhow!("Failed to lock PATH file for writing"))?;
-
-            package_database.add_path_entry(package_name, install_path)?;
-            self.regenerate_paths_files(package_database)?;
-        }
-
-        #[cfg(windows)]
-        {
-            let target_path = install_path.to_string_lossy();
-            crate::utils::platform::windows::path::WindowsPathManager::ensure_present(
-                &target_path,
-            )?;
-        }
-
-        Ok(())
-    }
-
-    /// Removes a package's PATH entry
-    pub fn remove_from_paths(
-        &self,
-        package_database: &mut PackageDatabase,
-        package_name: &str,
-        install_path: &Path,
-    ) -> Result<()> {
-        #[cfg(not(unix))]
-        let _ = (package_database, package_name);
-
-        #[cfg(unix)]
-        let _ = install_path;
-
-        #[cfg(unix)]
-        {
-            let _guard = paths_file_lock()
-                .lock()
-                .ok()
-                .ok_or_else(|| anyhow::anyhow!("Failed to lock PATH file for writing"))?;
-
-            package_database.remove_path_entry(package_name)?;
-            self.regenerate_paths_files(package_database)?;
-        }
-
-        #[cfg(windows)]
-        {
-            let target_path = install_path.to_string_lossy();
-            crate::utils::platform::windows::path::WindowsPathManager::remove(&target_path)?;
-        }
-
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    pub fn regenerate_paths_files(&self, package_database: &PackageDatabase) -> Result<()> {
-        let paths = package_database.list_path_entries()?;
-        let posix_content = render_posix_paths_file(&paths);
-        write_atomic(&self.paths_file, posix_content.as_bytes())
-            .context("Failed to write paths file")?;
-
-        let nushell_paths = paths
-            .iter()
-            .map(|path| path.to_string_lossy().to_string())
-            .collect::<Vec<_>>();
-
-        let nushell_content = render_nushell_paths_file(&nushell_paths);
-        write_atomic(&self.paths_nu_file, nushell_content.as_bytes())
-            .context("Failed to write Nushell paths file")?;
-        Ok(())
-    }
-
-    #[cfg(not(unix))]
-    pub fn regenerate_paths_files(&self, _package_database: &PackageDatabase) -> Result<()> {
-        Ok(())
-    }
 }
 
 #[cfg(unix)]
@@ -180,63 +84,7 @@ fn escape_posix_path(value: &str) -> String {
 }
 
 #[cfg(unix)]
-fn derive_path_entries(
-    package_database: &mut PackageDatabase,
-    paths: &crate::utils::static_paths::UpstreamPaths,
-) -> Result<Vec<(String, PathBuf)>> {
-    let mut packages = package_database.list_packages()?;
-    packages.sort_by(|left, right| {
-        right
-            .last_upgraded
-            .cmp(&left.last_upgraded)
-            .then_with(|| left.id.cmp(&right.id))
-    });
-
-    let mut entries = Vec::new();
-
-    for package in &packages {
-        if let Some(path_entry) = derive_package_path_entry(paths, package) {
-            push_unique_package_path(&mut entries, package.id.clone(), path_entry);
-        }
-    }
-
-    Ok(entries)
-}
-
-#[cfg(unix)]
-fn derive_package_path_entry(
-    paths: &crate::utils::static_paths::UpstreamPaths,
-    package: &crate::models::upstream::Package,
-) -> Option<PathBuf> {
-    let _ = (paths, package);
-    None
-}
-
-#[cfg(unix)]
-fn push_unique_package_path(
-    entries: &mut Vec<(String, PathBuf)>,
-    package_name: String,
-    path: PathBuf,
-) {
-    if !entries.iter().any(|(_, entry)| entry == &path) {
-        entries.push((package_name, path));
-    }
-}
-
-#[cfg(unix)]
-fn render_path_entries(symlinks_dir: &Path, package_entries: &[(String, PathBuf)]) -> Vec<PathBuf> {
-    let mut entries = vec![symlinks_dir.to_path_buf()];
-    for (_, path) in package_entries {
-        if !entries.iter().any(|entry| entry == path) {
-            entries.push(path.clone());
-        }
-    }
-
-    entries
-}
-
-#[cfg(unix)]
-pub fn render_posix_paths_file(paths: &[PathBuf]) -> String {
+fn render_posix_paths_file(paths: &[PathBuf]) -> String {
     let mut content = String::from("#!/bin/bash\n# Upstream managed PATH additions\n");
     for path in paths.iter().rev() {
         let escaped = escape_posix_path(&path.to_string_lossy());
@@ -247,7 +95,7 @@ pub fn render_posix_paths_file(paths: &[PathBuf]) -> String {
 }
 
 #[cfg(unix)]
-pub fn render_nushell_paths_file(paths: &[String]) -> String {
+fn render_nushell_paths_file(paths: &[String]) -> String {
     let mut content = String::from("# Upstream managed PATH additions\n\nlet upstream_paths = [\n");
     for path in paths {
         content.push_str(&format!("    \"{}\"\n", escape_nushell_string(path)));
@@ -354,201 +202,28 @@ fn dedupe_preserving_order(paths: Vec<String>) -> Vec<String> {
     unique
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
-    #[cfg(unix)]
     use super::{ShellManager, parse_nushell_paths_file};
-    #[cfg(unix)]
     use crate::models::common::enums::{Channel, Filetype, Provider};
-    #[cfg(unix)]
     use crate::models::upstream::Package;
-    #[cfg(unix)]
     use crate::storage::database::PackageDatabase;
-    #[cfg(unix)]
     use crate::utils::test_support;
-    #[cfg(unix)]
-    use std::path::{Path, PathBuf};
-    #[cfg(unix)]
-    use std::time::{SystemTime, UNIX_EPOCH};
-    #[cfg(unix)]
-    use std::{fs, io};
+    use std::fs;
 
-    #[cfg(unix)]
-    fn temp_root(name: &str) -> PathBuf {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-
-        std::env::temp_dir().join(format!("upstream-shell-test-{name}-{nanos}"))
-    }
-
-    #[cfg(unix)]
-    fn cleanup(path: &Path) -> io::Result<()> {
-        fs::remove_dir_all(path)
-    }
-
-    #[cfg(unix)]
-    fn seed_package(package_database: &mut PackageDatabase, name: &str) {
-        let package = Package::with_defaults(
-            name.to_string(),
-            format!("owner/{name}"),
-            Filetype::Archive,
-            None,
-            None,
-            Channel::Stable,
-            Provider::Github,
-            None,
-        );
-
-        package_database
-            .upsert_package(&package)
-            .expect("seed package");
-    }
-
-    #[cfg(unix)]
     #[test]
-    fn add_to_paths_is_idempotent_and_escapes_special_characters() {
-        let root = temp_root("add-idempotent");
-        let install_path = root.join("tool\"dir$");
-        let paths_file = root.join("paths.sh");
-        let paths_nu_file = root.join("paths.nu");
-        fs::create_dir_all(&install_path).expect("create install dir");
-        fs::write(&paths_file, "#!/usr/bin/env sh\n").expect("create paths file");
-        fs::write(&paths_nu_file, "# Upstream managed PATH additions\n").expect("create paths.nu");
-        let manager = ShellManager::new(&paths_file);
-        let mut package_database =
-            PackageDatabase::open(&root.join("packages.db")).expect("open package db");
-
-        seed_package(&mut package_database, "tool");
-
-        manager
-            .add_to_paths(&mut package_database, "tool", &install_path)
-            .expect("first add");
-        manager
-            .add_to_paths(&mut package_database, "tool", &install_path)
-            .expect("second add");
-
-        let content = fs::read_to_string(&paths_file).expect("read paths file");
-        assert_eq!(content.matches("export PATH=").count(), 1);
-        assert!(content.contains("\\\""));
-        assert!(content.contains("\\$"));
-
-        let nushell_content = fs::read_to_string(&paths_nu_file).expect("read paths.nu");
-        assert!(nushell_content.contains("let upstream_paths = ["));
-        assert!(nushell_content.contains("$env.PATH = ($upstream_paths ++ $env.PATH)"));
-        assert_eq!(
-            parse_nushell_paths_file(&nushell_content),
-            vec![install_path.to_string_lossy().to_string()]
-        );
-
-        assert!(nushell_content.contains("\\\""));
-        assert!(nushell_content.contains("$"));
-
-        cleanup(&root).expect("cleanup");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn remove_from_paths_removes_existing_export_line() {
-        let root = temp_root("remove");
-        let install_path = root.join("pkg/bin");
-        let paths_file = root.join("paths.sh");
-        let paths_nu_file = root.join("paths.nu");
-        fs::create_dir_all(&install_path).expect("create install dir");
-        fs::write(&paths_file, "").expect("create paths file");
-        fs::write(&paths_nu_file, "# Upstream managed PATH additions\n").expect("create paths.nu");
-        let manager = ShellManager::new(&paths_file);
-        let mut package_database =
-            PackageDatabase::open(&root.join("packages.db")).expect("open package db");
-
-        seed_package(&mut package_database, "tool");
-
-        manager
-            .add_to_paths(&mut package_database, "tool", &install_path)
-            .expect("add path");
-        manager
-            .remove_from_paths(&mut package_database, "tool", &install_path)
-            .expect("remove path");
-
-        let content = fs::read_to_string(&paths_file).expect("read paths file");
-        assert!(!content.contains("export PATH="));
-
-        let nushell_content = fs::read_to_string(&paths_nu_file).expect("read paths.nu");
-        assert!(parse_nushell_paths_file(&nushell_content).is_empty());
-
-        cleanup(&root).expect("cleanup");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn add_to_paths_renders_database_order() {
-        let root = temp_root("render-order");
-        let first_path = root.join("first/bin");
-        let second_path = root.join("second/bin");
-        let new_path = root.join("new/bin");
-        let paths_file = root.join("paths.sh");
-        let paths_nu_file = root.join("paths.nu");
-        fs::create_dir_all(&first_path).expect("create first dir");
-        fs::create_dir_all(&second_path).expect("create second dir");
-        fs::create_dir_all(&new_path).expect("create new dir");
-        fs::write(&paths_file, "#!/usr/bin/env sh\n").expect("create paths file");
-        fs::write(&paths_nu_file, "# Upstream managed PATH additions\n").expect("create paths.nu");
-        let manager = ShellManager::new(&paths_file);
-        let mut package_database =
-            PackageDatabase::open(&root.join("packages.db")).expect("open package db");
-
-        seed_package(&mut package_database, "first");
-        seed_package(&mut package_database, "second");
-        seed_package(&mut package_database, "new");
-
-        manager
-            .add_to_paths(&mut package_database, "first", &first_path)
-            .expect("add first path");
-        manager
-            .add_to_paths(&mut package_database, "second", &second_path)
-            .expect("add second path");
-        manager
-            .add_to_paths(&mut package_database, "new", &new_path)
-            .expect("add new path");
-
-        let nushell_content = fs::read_to_string(&paths_nu_file).expect("read paths.nu");
-        assert!(!nushell_content.contains(" | prepend "));
-        assert_eq!(
-            parse_nushell_paths_file(&nushell_content),
-            vec![
-                new_path.to_string_lossy().to_string(),
-                second_path.to_string_lossy().to_string(),
-                first_path.to_string_lossy().to_string(),
-            ]
-        );
-
-        cleanup(&root).expect("cleanup");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn regenerate_paths_renders_from_packages_database() {
-        let root = temp_root("regen-db");
-        let paths = test_support::upstream_paths(&root);
-        fs::create_dir_all(&paths.state.symlinks_dir).expect("create symlinks dir");
-        fs::create_dir_all(&paths.install.archives_dir).expect("create archives dir");
+    fn regenerate_paths_replaces_legacy_package_entries_with_symlinks_dir() {
+        let root = test_support::temp_root("upstream-shell-test", "regenerate");
+        let mut paths = test_support::upstream_paths(&root);
+        paths.state.symlinks_dir = paths.state.symlinks_dir.with_file_name("links\"$");
         fs::create_dir_all(paths.generated.paths_file.parent().expect("paths parent"))
             .expect("create paths parent");
-        fs::write(&paths.generated.paths_file, "").expect("create paths file");
-        fs::write(&paths.generated.paths_nu_file, "").expect("create paths nu");
 
         let mut package_database =
             PackageDatabase::open(&paths.metadata.packages_database_file).expect("open db");
-
-        let older_install = paths.install.archives_dir.join("older/bin");
-        let newer_install = paths.install.archives_dir.join("newer/bin");
-        fs::create_dir_all(&older_install).expect("create older");
-        fs::create_dir_all(&newer_install).expect("create newer");
-
-        let mut older = Package::with_defaults(
-            "older".to_string(),
-            "owner/older".to_string(),
+        let package = Package::with_defaults(
+            "tool".to_string(),
+            "owner/tool".to_string(),
             Filetype::Archive,
             None,
             None,
@@ -556,48 +231,29 @@ mod tests {
             Provider::Github,
             None,
         );
+        package_database
+            .upsert_package(&package)
+            .expect("seed package");
+        package_database
+            .add_path_entry(&package.id, &paths.install.archives_dir.join("tool/bin"))
+            .expect("seed legacy path entry");
 
-        older.install_path = Some(paths.install.archives_dir.join("older"));
-        older.executables = vec![crate::models::upstream::PackageExecutable {
-            path: older_install.clone(),
-            name: "old".to_string(),
-        }];
-        older.last_upgraded = jiff::Timestamp::now() - jiff::SignedDuration::from_hours(24);
-
-        let mut newer = Package::with_defaults(
-            "newer".to_string(),
-            "owner/newer".to_string(),
-            Filetype::Archive,
-            None,
-            None,
-            Channel::Stable,
-            Provider::Github,
-            None,
-        );
-
-        newer.install_path = Some(paths.install.archives_dir.join("newer"));
-        newer.executables = vec![crate::models::upstream::PackageExecutable {
-            path: newer_install.clone(),
-            name: "new".to_string(),
-        }];
-        newer.last_upgraded = jiff::Timestamp::now();
-
-        package_database.upsert_package(&older).expect("seed older");
-        package_database.upsert_package(&newer).expect("seed newer");
-
-        let manager = ShellManager::new(&paths.generated.paths_file);
-        manager
+        ShellManager::new(&paths.generated.paths_file)
             .regenerate_paths(&mut package_database, &paths)
             .expect("regenerate paths");
 
+        assert!(package_database.list_path_entries().unwrap().is_empty());
+        let posix_content = fs::read_to_string(&paths.generated.paths_file).expect("read paths.sh");
+        assert_eq!(posix_content.matches("export PATH=").count(), 1);
+        assert!(posix_content.contains(r#"links\"\$:$PATH"#));
+
         let nushell_content =
             fs::read_to_string(&paths.generated.paths_nu_file).expect("read paths.nu");
-
         assert_eq!(
             parse_nushell_paths_file(&nushell_content),
             vec![paths.state.symlinks_dir.display().to_string()]
         );
 
-        cleanup(&root).expect("cleanup");
+        fs::remove_dir_all(root).expect("cleanup");
     }
 }

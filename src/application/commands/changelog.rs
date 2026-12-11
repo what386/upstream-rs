@@ -4,7 +4,7 @@ use jiff::Timestamp;
 use crate::{
     application::context::CommandContext,
     models::{
-        common::{enums::Channel, version::Version},
+        common::version::Version,
         provider::Release,
         upstream::{Package, config::AppConfig},
     },
@@ -327,7 +327,9 @@ fn select_changelog_releases(
     let mut selected: Vec<Release> = releases
         .into_iter()
         .filter(|release| !release.is_draft)
-        .filter(|release| explicit_to || release_matches_channel(release, &package.channel))
+        .filter(|release| {
+            explicit_to || ProviderManager::release_matches_channel(release, &package.channel)
+        })
         .filter(|release| release.is_newer_than(from_version, from_published_at))
         .filter(|release| !release.is_newer_than(&to_release.version, to_release.published_at))
         .collect();
@@ -336,7 +338,7 @@ fn select_changelog_releases(
         .iter()
         .any(|release| release.tag.eq_ignore_ascii_case(&to_release.tag))
         && to_release.is_newer_than(from_version, from_published_at)
-        && (explicit_to || release_matches_channel(to_release, &package.channel))
+        && (explicit_to || ProviderManager::release_matches_channel(to_release, &package.channel))
     {
         selected.push(to_release.clone());
     }
@@ -344,16 +346,6 @@ fn select_changelog_releases(
     selected.sort_by(Release::cmp_version_then_published);
     selected.dedup_by(|a, b| a.tag.eq_ignore_ascii_case(&b.tag));
     selected
-}
-
-fn release_matches_channel(release: &Release, channel: &Channel) -> bool {
-    match channel {
-        Channel::Stable => {
-            !release.is_prerelease && !ProviderManager::is_nightly_release(&release.tag)
-        }
-        Channel::Preview => ProviderManager::is_preview_release(release),
-        Channel::Nightly => ProviderManager::is_nightly_release(&release.tag),
-    }
 }
 
 fn release_heading(release: &Release) -> String {

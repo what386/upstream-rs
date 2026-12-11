@@ -10,7 +10,6 @@ pub struct InstallPlan {
 pub enum InstallSource {
     Release(ReleaseInstallSource),
     Build(BuildInstallSource),
-    Http(HttpInstallSource),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,13 +22,6 @@ pub struct ReleaseInstallSource {
     pub selector: ReleaseSelector,
     pub match_pattern: Option<String>,
     pub exclude_pattern: Option<String>,
-    pub trust_mode: TrustMode,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HttpInstallSource {
-    pub url: String,
-    pub kind: Filetype,
     pub trust_mode: TrustMode,
 }
 

@@ -1,9 +1,86 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
+use jiff::Timestamp;
 use reqwest::{Client, Url, header, redirect::Policy};
 use std::path::Path;
 
 use super::download_handler;
-use crate::models::{provider::Asset, upstream::config::DownloadConfig};
+use crate::models::{
+    common::Version,
+    provider::{Asset, Release},
+    upstream::config::DownloadConfig,
+};
+
+pub(crate) async fn collect_release_pages<T>(
+    per_page: u32,
+    max_total: Option<u32>,
+    mut fetch_page: impl AsyncFnMut(u32) -> Result<Vec<T>>,
+) -> Result<Vec<T>> {
+    let mut page = 1;
+    let mut releases = Vec::new();
+
+    loop {
+        let batch = fetch_page(page)
+            .await
+            .with_context(|| format!("Failed to get releases page {page}"))?;
+        if batch.is_empty() {
+            break;
+        }
+
+        let partial_page = batch.len() < per_page as usize;
+        releases.extend(batch);
+        if let Some(max) = max_total
+            && releases.len() >= max as usize
+        {
+            releases.truncate(max as usize);
+            break;
+        }
+        if partial_page {
+            break;
+        }
+
+        page += 1;
+    }
+
+    Ok(releases)
+}
+
+pub(crate) async fn collect_newer_releases(
+    per_page: u32,
+    from_version: &Version,
+    from_published_at: Timestamp,
+    mut fetch_page: impl AsyncFnMut(u32) -> Result<Vec<Release>>,
+) -> Result<Vec<Release>> {
+    let mut page = 1;
+    let mut releases = Vec::new();
+
+    loop {
+        let batch = fetch_page(page).await?;
+        if batch.is_empty() {
+            break;
+        }
+
+        let partial_page = batch.len() < per_page as usize;
+        let mut reached_cutoff = false;
+        for release in batch {
+            if release.is_newer_than(from_version, from_published_at) {
+                releases.push(release);
+            } else {
+                reached_cutoff = true;
+            }
+        }
+        if reached_cutoff || partial_page {
+            break;
+        }
+
+        page += 1;
+    }
+
+    Ok(releases)
+}
+
+pub(crate) fn parse_timestamp(raw: &str) -> Timestamp {
+    raw.parse().unwrap_or(Timestamp::MIN)
+}
 
 pub fn default_origin_token<'a>(
     token: Option<&'a str>,
@@ -105,6 +182,49 @@ impl ForgeClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_timestamp_returns_min_for_invalid_or_empty_values() {
+        for input in ["", "  ", "not-a-date"] {
+            assert_eq!(parse_timestamp(input), Timestamp::MIN);
+        }
+    }
+
+    #[tokio::test]
+    async fn release_cutoff_keeps_newer_releases_from_the_entire_last_page() {
+        let release = |major| Release {
+            id: u64::from(major),
+            tag: format!("v{major}.0.0"),
+            name: String::new(),
+            body: String::new(),
+            is_draft: false,
+            is_prerelease: false,
+            assets: Vec::new(),
+            version: Version::new(major, 0, 0, false),
+            published_at: Timestamp::MIN,
+        };
+
+        let releases = collect_newer_releases(
+            2,
+            &Version::new(2, 0, 0, false),
+            Timestamp::MIN,
+            async |page| match page {
+                1 => Ok(vec![release(6), release(5)]),
+                2 => Ok(vec![release(2), release(3)]),
+                _ => panic!("requested a page after the cutoff"),
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            releases
+                .iter()
+                .map(|release| release.id)
+                .collect::<Vec<_>>(),
+            [6, 5, 3]
+        );
+    }
 
     #[test]
     fn legacy_tokens_apply_only_to_the_default_https_origin() {

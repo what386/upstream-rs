@@ -9,7 +9,8 @@ use crate::{
         upstream::config::DownloadConfig,
     },
     providers::shared::{
-        forge_client::{ForgeClient, default_origin_token},
+        USER_AGENT,
+        forge_client::{ForgeClient, collect_release_pages, default_origin_token},
         http_status,
     },
 };
@@ -47,11 +48,9 @@ impl GithubClient {
             header::HeaderValue::from_static("application/octet-stream"),
         );
 
-        let user_agent = format!("{}/{}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
         headers.insert(
             header::USER_AGENT,
-            header::HeaderValue::from_str(&user_agent)
-                .context("Failed to create user agent header")?,
+            header::HeaderValue::from_static(USER_AGENT),
         );
 
         let token = default_origin_token(token, &base, "https://api.github.com")?;
@@ -217,39 +216,10 @@ impl GithubClient {
         max_total: Option<u32>,
     ) -> Result<Vec<GithubReleaseDto>> {
         let per_page = per_page.unwrap_or(30);
-        let mut page = 1;
-        let mut releases = Vec::new();
-
-        loop {
-            let batch = self
-                .get_releases_page(owner_repo, per_page, page)
-                .await
-                .context(format!("Failed to get releases page {}", page))?;
-
-            let partial_page = batch.len() < per_page as usize;
-
-            if batch.is_empty() {
-                break;
-            }
-
-            releases.extend(batch);
-
-            // Check if we've hit the total limit
-            if let Some(max) = max_total
-                && releases.len() >= max as usize
-            {
-                releases.truncate(max as usize);
-                break;
-            }
-
-            if partial_page {
-                break;
-            }
-
-            page += 1;
-        }
-
-        Ok(releases)
+        collect_release_pages(per_page, max_total, |page| {
+            self.get_releases_page(owner_repo, per_page, page)
+        })
+        .await
     }
 
     pub async fn get_releases_page(

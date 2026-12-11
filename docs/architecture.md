@@ -15,7 +15,7 @@ build and test commands.
 | Command output and interactive flows                | [Source](../src/)                                               |
 | Code shared by commands                             | [Application](../src/application/)                              |
 | Provider APIs and download pages                    | [Providers](../src/providers/)                                  |
-| Interface used by all providers                     | [ReleaseProvider](../src/providers/sites/release_provider.rs)   |
+| Interface used by all providers                     | [ReleaseProvider](../src/providers/sites/mod.rs)                |
 | Release asset selection                             | [Asset selection](../src/providers/assets/)                     |
 | Downloads                                           | [Download handler](../src/providers/shared/download_handler.rs) |
 | Extracting files and finding executables            | [Artifact services](../src/services/artifact/)                  |

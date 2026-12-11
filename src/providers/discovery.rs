@@ -83,7 +83,8 @@ impl ProviderManager {
             )
             .await?;
 
-        releases = filter_releases_by_channel(releases, &request.channel);
+        releases
+            .retain(|release| ProviderManager::release_matches_channel(release, &request.channel));
         releases.sort_by(|a, b| b.cmp_version_then_published(a));
 
         let probe_package = Package::with_defaults(
@@ -473,18 +474,6 @@ fn is_direct_asset_url(url: &Url) -> bool {
         parse_filetype(filename),
         Filetype::Binary | Filetype::Checksum | Filetype::Auto
     )
-}
-
-fn filter_releases_by_channel(mut releases: Vec<Release>, channel: &Channel) -> Vec<Release> {
-    match channel {
-        Channel::Stable => {
-            releases.retain(|r| !r.is_prerelease && !ProviderManager::is_nightly_release(&r.tag))
-        }
-        Channel::Preview => releases.retain(ProviderManager::is_preview_release),
-        Channel::Nightly => releases.retain(|r| ProviderManager::is_nightly_release(&r.tag)),
-    }
-
-    releases
 }
 
 #[cfg(test)]

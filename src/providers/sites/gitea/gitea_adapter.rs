@@ -4,6 +4,7 @@ use std::path::Path;
 
 use crate::models::common::Version;
 use crate::models::provider::{Asset, Release};
+use crate::providers::shared::forge_client::{collect_newer_releases, parse_timestamp};
 use crate::providers::sites::ReleaseProvider;
 
 use super::gitea_client::GiteaClient;
@@ -50,36 +51,14 @@ impl GiteaAdapter {
         per_page: Option<u32>,
     ) -> Result<Vec<Release>> {
         let per_page = per_page.unwrap_or(30).min(50);
-        let mut page = 1;
-        let mut releases = Vec::new();
-
-        loop {
+        collect_newer_releases(per_page, from_version, from_published_at, async |page| {
             let batch = self.client.get_releases_page(slug, per_page, page).await?;
-            if batch.is_empty() {
-                break;
-            }
-
-            let partial_page = batch.len() < per_page as usize;
-            let mut reached_from_version = false;
-            for dto in batch {
-                let release = self.convert_release(dto);
-                let is_newer = release.is_newer_than(from_version, from_published_at);
-                if !is_newer {
-                    reached_from_version = true;
-                    continue;
-                }
-
-                releases.push(release);
-            }
-
-            if reached_from_version || partial_page {
-                break;
-            }
-
-            page += 1;
-        }
-
-        Ok(releases)
+            Ok(batch
+                .into_iter()
+                .map(|dto| self.convert_release(dto))
+                .collect())
+        })
+        .await
     }
 
     pub async fn get_branch_head_sha(&self, slug: &str, branch: &str) -> Result<String> {
@@ -91,7 +70,7 @@ impl GiteaAdapter {
     }
 
     fn convert_asset(dto: GiteaAssetDto) -> Asset {
-        let created_at = Self::parse_timestamp(&dto.created_at);
+        let created_at = parse_timestamp(&dto.created_at);
         Asset::new(
             dto.browser_download_url,
             dto.id as u64,
@@ -114,18 +93,10 @@ impl GiteaAdapter {
             body: dto.body,
             is_draft: dto.draft,
             is_prerelease: dto.prerelease,
-            published_at: Self::parse_timestamp(&dto.published_at),
+            published_at: parse_timestamp(&dto.published_at),
             assets,
             version,
         }
-    }
-
-    fn parse_timestamp(raw: &str) -> Timestamp {
-        if raw.trim().is_empty() {
-            return Timestamp::MIN;
-        }
-
-        raw.parse::<Timestamp>().unwrap_or(Timestamp::MIN)
     }
 }
 
@@ -195,14 +166,6 @@ mod tests {
     use super::GiteaAdapter;
     use crate::providers::sites::gitea::gitea_client::GiteaClient;
     use crate::providers::sites::gitea::gitea_dtos::{GiteaAssetDto, GiteaReleaseDto};
-    use jiff::Timestamp;
-
-    #[test]
-    fn parse_timestamp_returns_min_on_invalid_inputs() {
-        assert_eq!(GiteaAdapter::parse_timestamp(""), Timestamp::MIN);
-
-        assert_eq!(GiteaAdapter::parse_timestamp("bad"), Timestamp::MIN);
-    }
 
     #[test]
     fn convert_release_maps_core_fields() {
