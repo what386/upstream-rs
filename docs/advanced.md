@@ -21,7 +21,8 @@ upstream package unset ripgrep match_pattern trust_mode
 ```
 
 Unsetting patterns clears them; unsetting `trust_mode` restores `best-effort`.
-`--trust` overrides the saved setting for a single command.
+A release install saves its trust mode for future upgrades and reinstalls.
+On upgrades and reinstalls, `--trust` overrides the saved setting for that command.
 Use `package rename OLD NEW` to change an installed executable alias.
 
 ### Desktop launch options
