@@ -72,14 +72,7 @@ impl PlatformDesktopHandler {
             #[cfg(target_os = "linux")]
             Self::Linux(handler) => {
                 handler
-                    .add_icon(
-                        paths,
-                        package.primary_executable_name(),
-                        path,
-                        &package.filetype,
-                        output_dir,
-                        message_callback,
-                    )
+                    .add_icon(paths, package, path, output_dir, message_callback)
                     .await
             }
             #[cfg(windows)]

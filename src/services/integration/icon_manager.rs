@@ -1,7 +1,7 @@
 #[cfg(target_os = "linux")]
 use crate::services::artifact::AppImageExtractor;
 use crate::{models::common::enums::Filetype, utils::static_paths::UpstreamPaths};
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use std::fs;
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
@@ -31,29 +31,10 @@ impl<'a> IconManager<'a> {
         Self { paths }
     }
 
-    pub async fn add_icon<H>(
-        &self,
-        name: &str,
-        path: &Path,
-        filetype: &Filetype,
-        message_callback: &mut Option<H>,
-    ) -> Result<Option<PathBuf>>
-    where
-        H: FnMut(&str),
-    {
-        self.add_icon_to(
-            name,
-            path,
-            filetype,
-            &self.paths.state.icons_dir,
-            message_callback,
-        )
-        .await
-    }
-
     pub async fn add_icon_to<H>(
         &self,
         name: &str,
+        storage_key: &str,
         path: &Path,
         filetype: &Filetype,
         output_dir: &Path,
@@ -95,16 +76,21 @@ impl<'a> IconManager<'a> {
             return Ok(None);
         };
 
-        self.copy_icon_to_output(&icon_path, output_dir).map(Some)
+        self.copy_icon_to_output(&icon_path, output_dir, storage_key)
+            .map(Some)
     }
 
-    fn copy_icon_to_output(&self, icon_path: &Path, output_dir: &Path) -> Result<PathBuf> {
-        let filename = icon_path
-            .file_name()
-            .ok_or_else(|| anyhow!("Invalid icon path"))?;
-
+    fn copy_icon_to_output(
+        &self,
+        icon_path: &Path,
+        output_dir: &Path,
+        storage_key: &str,
+    ) -> Result<PathBuf> {
         fs::create_dir_all(output_dir)?;
-        let output_path = output_dir.join(filename);
+        let mut output_path = output_dir.join(storage_key);
+        if let Some(extension) = icon_path.extension() {
+            output_path.set_extension(extension);
+        }
         fs::copy(icon_path, &output_path)?;
         Ok(output_path)
     }
@@ -527,6 +513,33 @@ mod tests {
         fs,
         time::{SystemTime, UNIX_EPOCH},
     };
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn packages_can_install_icons_with_the_same_source_name() {
+        use crate::{services::artifact::AppImageExtractor, utils::test_support};
+
+        let root = test_support::temp_root("upstream-icons", "collision");
+        let paths = test_support::upstream_paths(&root);
+        let extractor = AppImageExtractor::new("icon-test").unwrap();
+        let manager = IconManager::new(&paths, &extractor);
+        let output = root.join("icons");
+        for (name, contents) in [("first", "first icon"), ("second", "second icon")] {
+            let source = root.join(name).join("icon.png");
+            fs::create_dir_all(source.parent().unwrap()).unwrap();
+            fs::write(&source, contents).unwrap();
+            manager.copy_icon_to_output(&source, &output, name).unwrap();
+        }
+        assert_eq!(
+            fs::read_to_string(output.join("first.png")).unwrap(),
+            "first icon"
+        );
+        assert_eq!(
+            fs::read_to_string(output.join("second.png")).unwrap(),
+            "second icon"
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn extracted_pngs_are_candidates_and_generic_icon_beats_screenshot() {

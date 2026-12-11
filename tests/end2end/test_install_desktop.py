@@ -54,10 +54,14 @@ class AppImageDesktopInstallTests(unittest.TestCase):
             self.assertTrue(package_path(package).name.endswith(".AppImage"), package)
             icon_path = package["icon_path"]
             self.assertIsInstance(icon_path, str, package)
-            self.assertEqual(Path(icon_path).name, "fixture-tool.png")
-
             package_id = package["id"]
             self.assertIsInstance(package_id, str, package)
+            icon_name = "".join(
+                chr(byte) if 65 <= byte <= 90 or 97 <= byte <= 122 or 48 <= byte <= 57 or byte == 45
+                else f"_{byte:02x}"
+                for byte in package_id.encode()
+            ) + ".png"
+            self.assertEqual(Path(icon_path).name, icon_name)
             desktop_name = "".join(
                 character
                 if character.isascii() and (character.isalnum() or character in "-_.")
@@ -70,7 +74,7 @@ class AppImageDesktopInstallTests(unittest.TestCase):
             contents = desktop_entry.read_text(encoding="utf-8")
             self.assertIn("Name=Fixture Tool Desktop", contents)
             self.assertIn(f"Exec={package_path(package)}", contents)
-            self.assertIn("fixture-tool.png", contents)
+            self.assertIn(f"Icon={icon_path}", contents)
             self.assertIn("Categories=Utility;", contents)
             self.assertIn("Terminal=false", contents)
         finally:

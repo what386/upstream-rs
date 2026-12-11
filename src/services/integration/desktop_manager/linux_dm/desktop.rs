@@ -499,14 +499,15 @@ mod tests {
         let entry = fs::read_to_string(&staged_entry).expect("read staged entry");
         assert!(entry.contains(&format!("Exec={}", final_exec.display())));
         assert!(entry.contains("Name=tool\n"));
-        assert!(staged_icons.join("icon.png").exists());
+        let icon_filename = format!("{}.png", staged.storage_key());
+        assert!(staged_icons.join(&icon_filename).exists());
         assert!(
             !DesktopManager::managed_entry_path(&paths, &staged.id)
                 .expect("managed desktop path")
                 .exists()
         );
 
-        assert!(!paths.state.icons_dir.join("icon.png").exists());
+        assert!(!paths.state.icons_dir.join(&icon_filename).exists());
 
         manager
             .enable_package_entry(&mut staged, &mut None::<fn(&str)>)
@@ -519,7 +520,7 @@ mod tests {
         assert!(live_entry.contains("Name=tool\n"));
         assert!(live_entry.contains(&format!(
             "Icon={}\n",
-            paths.state.icons_dir.join("icon.png").display()
+            paths.state.icons_dir.join(&icon_filename).display()
         )));
 
         assert!(
