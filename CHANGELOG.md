@@ -4,6 +4,19 @@
 
 _Generated on 2026-11-16_
 
+## 2.28.3 — 2026-12-11
+
+### Changes
+
+- fix: keep both pattern flag spellings and filter excluded assets
+- fix: use package-specific filenames for installed icons
+- test: verify bulk upgrades continue after failed update checks
+- test: verify a failed upgrade exits nonzero
+- test: verify fresh installs create the runtime link directory
+- test: verify source upgrades preserve desktop launchers
+- test: verify invalid UTF-8 arguments produce a CLI error
+
+
 ## 2.28.2 — 2026-12-11
 
 ### Changes
@@ -16,12 +29,10 @@ _Generated on 2026-11-16_
 - fix: reject path-like executable aliases during rename
 - fix: report non-UTF-8 arguments without panicking at startup
 - fix: preserve prerelease and four-part versions and detect newer rolling releases
-- fix: keep both pattern flag spellings and filter excluded assets
 - fix: allow concurrent reads and editor sessions and bound waits for the operation lock
 - fix: allow config edit and reset when config.toml is invalid
 - fix: preserve user-authored completions on upgrade and removal
 - fix: add managed completions to zsh fpath before compinit
-- fix: name installed icons by package to prevent collisions
 - fix: replace leftover systemd units only when ownership matches
 - BREAKING: remove `hooks purge` and document manual uninstall
 
