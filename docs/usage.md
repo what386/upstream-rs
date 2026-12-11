@@ -88,8 +88,8 @@ to remove the shell hooks. Installed packages are kept.
 
 Bundled shell completions are installed automatically. On Linux, bundled
 systemd user units are also installed; enable and start them yourself with
-`systemctl --user` when wanted. These features can be disabled in
-[configuration](config.md).
+`systemctl --user` when wanted.
+These features can be disabled in [configuration](config.md).
 
 ### Uninstall Upstream
 
