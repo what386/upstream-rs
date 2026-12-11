@@ -7,7 +7,7 @@ import json
 import os
 import unittest
 
-from tests.framework.commands import run_upstream, run_upstream_json
+from tests.framework.commands import run_upstream, run_upstream_json, run_upstream_result
 from tests.framework.environment import FAKEHOME, reset_fakehome
 from tests.framework.packages import assert_executable_version, package_from_list, package_path
 from tests.framework.server import PACKAGE, Server, write_release_page, write_upgrade_fixtures
@@ -36,7 +36,8 @@ def scenario() -> None:
         log_path = FAKEHOME / ".upstream" / "upstream.log"
         for packages in ((package_id,), ()):
             before = len(log_path.read_text(encoding="utf-8").splitlines())
-            result = run_upstream("upgrade", *packages, "--yes", "--trust", "none")
+            result = run_upstream_result("upgrade", *packages, "--yes", "--trust", "none")
+            assert result.returncode == 1, result
             assert "0 upgraded, 1 failed" in result.stdout, result.stdout
             assert list((FAKEHOME / ".upstream" / "temp").iterdir()) == []
 

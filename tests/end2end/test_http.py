@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
+import tarfile
+import tempfile
 import unittest
 from unittest.mock import patch
 
-from tests.framework.commands import run_upstream, run_upstream_json, run_upstream_result
-from tests.framework.environment import FAKEHOME, reset_fakehome
+from tests.framework.commands import run_upstream, run_upstream_json, run_upstream_result, upstream_environment
+from tests.framework.environment import FAKEHOME, reset_fakehome, upstream_binary
 from tests.framework.packages import package_from_list, package_path
 from tests.framework.server import Server, platform_architecture
 
@@ -42,6 +46,85 @@ class HttpTests(unittest.TestCase):
                         "browser_download_url": self.server.url_for(name)}],
             **options,
         }
+
+    def test_fresh_install_creates_the_runtime_link_directory(self) -> None:
+        self.server.write_bytes("fresh-tool.bin", b"fixture binary")
+        with tempfile.TemporaryDirectory(prefix="upstream-fresh-install-") as home:
+            env = upstream_environment()
+            env.update(HOME=home, UPSTREAM_TEST_HOME=home)
+            links = Path(home) / ".upstream/state/symlinks"
+            self.assertFalse(links.exists())
+
+            result = subprocess.run(
+                [str(upstream_binary()), "--no-pager", "install", self.server.url_for("fresh-tool.bin"),
+                 "--kind", "binary", "--desktop=false", "--trust", "none", "--yes"],
+                env=env, text=True, capture_output=True,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual([link.read_bytes() for link in links.iterdir()], [b"fixture binary"])
+
+    def test_upgrade_continues_after_another_packages_update_check_fails(self) -> None:
+        for name in ("broken", "working"):
+            self.server.write_bytes(f"{name}.bin", b"initial payload")
+        self.server.write_bytes("working-v2.bin", b"updated payload")
+        broken_api = "/api/v1/repos/owner/broken/releases"
+        working_api = "/api/v1/repos/owner/working/releases"
+        self.server.routes(
+            self.json_route(f"{broken_api}/tags/v1.0.0", self.release("v1.0.0", "broken.bin")),
+            self.json_route(f"{working_api}/tags/v1.0.0", self.release("v1.0.0", "working.bin")),
+            self.route(f"{broken_api}/latest", status=503),
+            self.json_route(f"{working_api}/latest", self.release("v2.0.0", "working-v2.bin")),
+        )
+        for name in ("broken", "working"):
+            self.install(f"owner/{name}", "--provider", "gitea", "--base-url", self.server.base_url,
+                         "--tag", "v1.0.0")
+
+        result = run_upstream_result("upgrade", "--yes", "--trust", "none")
+
+        self.assertEqual(result.returncode, 1, result)
+        self.assertIn("Failed to check gitea:owner/broken", result.stderr)
+        self.assertIn("1 upgraded, 0 failed", result.stdout)
+        self.assertEqual(package_from_list("broken")["release_tag"], "v1.0.0")
+        upgraded = package_from_list("working")
+        self.assertEqual(upgraded["release_tag"], "v2.0.0")
+        self.assertEqual(package_path(upgraded).read_bytes(), b"updated payload")
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux desktop launchers")
+    def test_source_upgrade_preserves_the_desktop_launcher(self) -> None:
+        api = "/api/v1/repos/owner/build-tool"
+        for version in ("1.0.0", "2.0.0"):
+            archive = io.BytesIO()
+            with tarfile.open(fileobj=archive, mode="w:gz") as contents:
+                files = {
+                    "Cargo.toml": f'[package]\nname="build-tool"\nversion="{version}"\nedition="2021"\n',
+                    "Cargo.lock": f'version = 3\n\n[[package]]\nname = "build-tool"\nversion = "{version}"\n',
+                    "src/main.rs": f'fn main() {{ println!("{version}"); }}\n',
+                }
+                for name, text in files.items():
+                    data = text.encode()
+                    entry = tarfile.TarInfo(f"build-tool-{version}/{name}")
+                    entry.size = len(data)
+                    contents.addfile(entry, io.BytesIO(data))
+            self.server.write_bytes(f"source-{version}.tar.gz", archive.getvalue())
+
+        self.server.routes(
+            self.json_route(f"{api}/releases/tags/v1.0.0", self.release("v1.0.0")),
+            self.json_route(f"{api}/releases/tags/v2.0.0", self.release("v2.0.0")),
+            self.json_route(f"{api}/releases/latest", self.release("v2.0.0")),
+            self.route(f"{api}/archive/v1.0.0.tar.gz", file="source-1.0.0.tar.gz"),
+            self.route(f"{api}/archive/v2.0.0.tar.gz", file="source-2.0.0.tar.gz"),
+        )
+        run_upstream("build", "owner/build-tool", "--provider", "gitea", "--base-url",
+                     self.server.base_url, "--tag", "v1.0.0", "--desktop=true", "--yes")
+        launcher = FAKEHOME / ".local/share/applications/gitea_owner_build-tool.desktop"
+        self.assertTrue(launcher.is_file())
+
+        run_upstream("upgrade", "gitea:owner/build-tool", "--yes")
+
+        installed = package_from_list("build-tool")
+        self.assertEqual(installed["release_tag"], "v2.0.0")
+        self.assertIn("Exec=", launcher.read_text(encoding="utf-8"))
 
     def test_dotslash_payload_is_not_resolved_as_another_descriptor(self) -> None:
         os_name = {"darwin": "macos", "win32": "windows"}.get(sys.platform, sys.platform)

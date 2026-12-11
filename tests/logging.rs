@@ -59,6 +59,25 @@ impl Drop for TestHome {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn invalid_utf8_argument_exits_with_a_cli_error() {
+    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+
+    let result = Command::new(env!("CARGO_BIN_EXE_upstream"))
+        .args(["info", "--"])
+        .arg(OsString::from_vec(vec![0xff]))
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        stderr.contains("Invalid UTF-8 in command-line argument"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("panicked"), "{stderr}");
+}
+
 #[test]
 fn successful_read_only_command_logs_outcome_without_changing_json_output() {
     let home = TestHome::new("");
