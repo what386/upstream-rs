@@ -91,6 +91,15 @@ systemd user units are also installed; enable and start them yourself with
 `systemctl --user` when wanted. These features can be disabled in
 [configuration](config.md).
 
+### Uninstall Upstream
+
+To remove package integrations such as desktop launchers and systemd units, use
+`upstream remove` on those packages first. Run `upstream hooks clean`, wait for
+any other Upstream commands to finish, then delete `.upstream/` from your home
+directory. Remove any separately installed Upstream binary through the same
+method you used to install it. For a Cargo installation, run
+`cargo uninstall upstream-rs`.
+
 ## More options
 
 See [Advanced usage](advanced.md) for package settings, desktop launch options,
