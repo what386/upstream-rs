@@ -28,3 +28,7 @@
       @created 2026-12-11 18:07
       @completed 2026-12-11 18:07
 
+- [x] fix: timeout for direct http client
+      @created 2026-12-11 19:08
+      @completed 2026-12-11 19:08
+
