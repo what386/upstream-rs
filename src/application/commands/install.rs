@@ -222,6 +222,10 @@ async fn run_release_plan(
         trusted_keys,
     )?;
 
+    if !dry_run {
+        install_operation.ensure_name_available(&package.id)?;
+    }
+
     let preview = install_operation
         .preview_release_install(&package, &version, &semver)
         .await?;

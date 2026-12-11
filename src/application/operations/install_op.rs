@@ -92,6 +92,11 @@ impl<'a> InstallOperation<'a> {
             .ok_or_else(|| anyhow!("Release install plan did not resolve an asset"))
     }
 
+    pub(crate) fn ensure_name_available(&self, package_id: &str) -> Result<()> {
+        self.installer
+            .ensure_name_available(self.package_database, package_id)
+    }
+
     pub async fn install_release_plan<F, H, P>(
         &mut self,
         request: PlannedReleaseInstallRequest,
@@ -105,8 +110,7 @@ impl<'a> InstallOperation<'a> {
         P: FnMut(PackageProgressEvent),
     {
         cancellation::check()?;
-        self.installer
-            .ensure_name_available(self.package_database, &request.package.id)?;
+        self.ensure_name_available(&request.package.id)?;
         let plan = self
             .installer
             .plan_install(InstallRequest {
@@ -145,8 +149,7 @@ impl<'a> InstallOperation<'a> {
         P: FnMut(PackageProgressEvent),
     {
         cancellation::check()?;
-        self.installer
-            .ensure_name_available(self.package_database, &request.package.id)?;
+        self.ensure_name_available(&request.package.id)?;
         if let Some(callback) = progress_callback.as_mut() {
             callback(PackageProgressEvent::Phase(PackagePhase::ResolvingRelease));
         }
@@ -189,8 +192,7 @@ impl<'a> InstallOperation<'a> {
         P: FnMut(PackageProgressEvent),
     {
         cancellation::check()?;
-        self.installer
-            .ensure_name_available(self.package_database, &request.package.id)?;
+        self.ensure_name_available(&request.package.id)?;
         let asset = self
             .installer
             .asset_selector()
@@ -233,8 +235,7 @@ impl<'a> InstallOperation<'a> {
         P: FnMut(PackageProgressEvent),
     {
         cancellation::check()?;
-        self.installer
-            .ensure_name_available(self.package_database, &request.package.id)?;
+        self.ensure_name_available(&request.package.id)?;
         let plan = self
             .installer
             .plan_install(InstallRequest {
