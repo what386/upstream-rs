@@ -15,10 +15,29 @@ struct Heading {
 
 pub fn parse_sections(markdown: &str) -> Vec<MarkdownSection> {
     let lines = markdown.lines().collect::<Vec<_>>();
+    let mut open_fence = None;
     let headings = lines
         .iter()
         .enumerate()
         .filter_map(|(line_index, line)| {
+            if let Some((marker, length, rest)) = fence_marker(line) {
+                match open_fence {
+                    Some((opening_marker, minimum))
+                        if marker == opening_marker
+                            && length >= minimum
+                            && rest.trim().is_empty() =>
+                    {
+                        open_fence = None;
+                    }
+                    None if marker != '`' || !rest.contains('`') => {
+                        open_fence = Some((marker, length));
+                    }
+                    _ => {}
+                }
+            }
+            if open_fence.is_some() {
+                return None;
+            }
             parse_heading(line).map(|(level, text)| Heading {
                 level,
                 text,
@@ -43,6 +62,20 @@ pub fn parse_sections(markdown: &str) -> Vec<MarkdownSection> {
             }
         })
         .collect()
+}
+
+fn fence_marker(line: &str) -> Option<(char, usize, &str)> {
+    let trimmed = line.trim_start_matches(' ');
+    if line.len() - trimmed.len() > 3 {
+        return None;
+    }
+    let marker = trimmed.chars().next()?;
+    if !matches!(marker, '`' | '~') {
+        return None;
+    }
+    let rest = trimmed.trim_start_matches(marker);
+    let length = trimmed.len() - rest.len();
+    (length >= 3).then_some((marker, length, rest))
 }
 
 fn parse_heading(line: &str) -> Option<(usize, String)> {
@@ -98,6 +131,31 @@ install notes
         assert!(sections[1].body.contains("### Flags"));
         assert!(sections[1].body.contains("flag details"));
         assert!(!sections[1].body.contains("## Install"));
+    }
+
+    #[test]
+    fn fenced_code_stays_in_the_section_body() {
+        let body = r#"   ````bash
+# Shell comment
+```
+# Short fence does not close the block
+   ````
+
+~~~text
+## Also code
+~~~still code
+## Still code
+~~~~
+"#;
+        let markdown = format!("# Usage\n{body}\n## Install\nInstall notes\n");
+        let sections = parse_sections(&markdown);
+
+        assert_eq!(sections.len(), 2);
+        assert_eq!(
+            sections[0].body,
+            format!("{body}\n## Install\nInstall notes").trim()
+        );
+        assert_eq!(sections[1].heading, "Install");
     }
 
     #[test]

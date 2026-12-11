@@ -91,6 +91,15 @@ class StateMutationTests(unittest.TestCase):
     def test_state_mutations(self) -> None:
         scenario()
 
+    def test_build_rejects_an_installed_package_before_resolving_the_version(self) -> None:
+        reset_fakehome()
+        seed_installed_package()
+
+        result = run_upstream_result("build", f"fixture/{PACKAGE}", "--semver", "invalid", "--yes")
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"Package 'github:fixture/{PACKAGE}' already exists", result.stderr)
+
     def test_remove_package_preserves_user_settings(self) -> None:
         reset_fakehome()
         seed_installed_package()

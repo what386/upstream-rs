@@ -3,9 +3,7 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Result;
-use console::{Key, Term, style};
-
-use super::style::truncate_visible;
+use console::{AnsiCodeIterator, Key, Term, measure_text_width, style, truncate_str};
 
 const MIN_VISIBLE_ROWS: usize = 1;
 const FOOTER_ROWS: usize = 1;
@@ -392,7 +390,7 @@ fn footer_line(left: &str, right: Option<&str>, cols: usize) -> String {
 }
 
 fn truncate_width(value: &str, cols: usize) -> String {
-    truncate_visible(value, cols)
+    truncate_str(value, cols, "").into_owned()
 }
 
 fn max_content_width(
@@ -402,12 +400,12 @@ fn max_content_width(
 ) -> usize {
     lines
         .iter()
-        .map(|line| line.chars().count())
+        .map(|line| measure_text_width(line))
         .chain(if scroll_header_horizontally {
             header
                 .into_iter()
                 .flat_map(str::lines)
-                .map(|line| line.chars().count())
+                .map(measure_text_width)
                 .collect::<Vec<_>>()
         } else {
             Vec::new()
@@ -416,8 +414,34 @@ fn max_content_width(
         .unwrap_or_default()
 }
 
-fn horizontal_window(value: &str, left: usize, cols: usize) -> String {
-    let window = value.chars().skip(left).take(cols).collect::<String>();
+fn horizontal_window(value: &str, mut left: usize, cols: usize) -> String {
+    if left == 0 {
+        return truncate_width(value, cols);
+    }
+
+    let mut window = String::new();
+    for (part, escape) in AnsiCodeIterator::new(value) {
+        if escape || left == 0 {
+            window.push_str(part);
+            continue;
+        }
+        for (index, ch) in part.char_indices() {
+            let width = measure_text_width(ch.encode_utf8(&mut [0; 4]));
+            if width > left {
+                // Leave space for the part of a wide character cut by the left edge.
+                window.push_str(&" ".repeat(width - left));
+                window.push_str(&part[index + ch.len_utf8()..]);
+                left = 0;
+                break;
+            }
+
+            left -= width;
+            if left == 0 {
+                window.push_str(&part[index + ch.len_utf8()..]);
+                break;
+            }
+        }
+    }
     truncate_width(&window, cols)
 }
 
@@ -440,8 +464,8 @@ fn action_for_key(key: Key) -> PagerAction {
 #[cfg(test)]
 mod tests {
     use super::{
-        PagerAction, PagerState, action_for_key, footer_line, footer_text, max_content_width,
-        page_text, visible_lines,
+        PagerAction, PagerState, action_for_key, footer_line, footer_text, horizontal_window,
+        max_content_width, page_text, visible_lines,
     };
     use console::Key;
 
@@ -535,6 +559,17 @@ mod tests {
             max_content_width(Some("a much longer header"), false, &lines),
             5
         );
+    }
+
+    #[test]
+    fn scrolling_and_clipping_keep_color_and_hyperlink_sequences_intact() {
+        let line = "\x1b[38;5;214m\x1b]8;;https://example.test\x1b\\abcdef\x1b]8;;\x1b\\\x1b[0m";
+        assert_eq!(max_content_width(Some(line), true, &[]), 6);
+        assert_eq!(
+            horizontal_window(line, 2, 2),
+            "\x1b[38;5;214m\x1b]8;;https://example.test\x1b\\cd\x1b]8;;\x1b\\\x1b[0m"
+        );
+        assert_eq!(horizontal_window("a界bc", 2, 2), " b");
     }
 
     #[test]

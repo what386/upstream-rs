@@ -39,3 +39,23 @@
       @created 2026-12-11 05:37
       @completed 2026-12-11 05:37
 
+- [x] fix: reject installed packages before starting a build
+      @created 2026-12-11 05:43
+      @completed 2026-12-11 05:43
+
+- [x] fix: correct bash and zsh completion cursors and suppress errors
+      @created 2026-12-11 05:43
+      @completed 2026-12-11 05:43
+
+- [x] fix: preserve ANSI escapes in pager clipping
+      @created 2026-12-11 05:43
+      @completed 2026-12-11 05:43
+
+- [x] fix: ignore headings inside fenced code in docs
+      @created 2026-12-11 05:43
+      @completed 2026-12-11 05:43
+
+- [x] fix: use shell completion directories on macOS
+      @created 2026-12-11 05:43
+      @completed 2026-12-11 05:43
+

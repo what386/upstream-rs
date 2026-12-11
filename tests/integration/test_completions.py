@@ -50,6 +50,66 @@ class CompletionIntegrationTests(unittest.TestCase):
         fish = (self.completions_dir / "completions.fish").read_text(encoding="utf-8")
         self.assertIn("-f -a '(__upstream_dynamic)'", fish)
 
+    @unittest.skipUnless(os.name == "posix", "requires POSIX shell executables")
+    def test_bash_and_zsh_use_argument_cursor_and_hide_completion_errors(self) -> None:
+        invocations = {
+            "bash": """
+                _upstream() { COMPREPLY=(); }
+                COMP_WORDS=(upstream info "" "later arg")
+                COMP_CWORD=1; _upstream_dynamic
+                COMP_CWORD=2; _upstream_dynamic
+                printf '<%s>\n' "${COMPREPLY[@]}"
+                COMP_WORDS=(upstream info fail); _upstream_dynamic
+            """,
+            "zsh": """
+                _upstream() { :; }
+                compadd() { shift; printf '<%s>\n' "$@"; }
+                words=(upstream info "" "later arg")
+                CURRENT=2; _upstream_dynamic
+                CURRENT=3; _upstream_dynamic
+                words=(upstream info fail); _upstream_dynamic
+            """,
+        }
+        with tempfile.TemporaryDirectory(prefix="upstream-shell-completion-") as directory:
+            root = Path(directory)
+            executable = root / "upstream"
+            executable.write_text(
+                f"#!{sys.executable}\n"
+                "import json, sys\n"
+                "with open('requests.jsonl', 'a') as log:\n"
+                "    print(json.dumps(sys.argv[1:]), file=log)\n"
+                "if 'fail' in sys.argv:\n"
+                "    print('completion failed', file=sys.stderr)\n"
+                "    sys.exit(1)\n"
+                "print('two words\\nripgrep')\n",
+                encoding="utf-8",
+            )
+            executable.chmod(0o755)
+            env = os.environ | {"PATH": f"{root}{os.pathsep}{os.environ['PATH']}"}
+            for shell, invocation in invocations.items():
+                with self.subTest(shell=shell):
+                    shell_path = shutil.which(shell)
+                    if shell_path is None:
+                        self.skipTest(f"{shell} unavailable")
+                    output = root / "requests.jsonl"
+                    output.write_text("", encoding="utf-8")
+                    flags = ["--noprofile", "--norc"] if shell == "bash" else ["-f"]
+                    result = subprocess.run(
+                        [shell_path, *flags, "-c", 'compdef() { :; }; source "$1";\n' + invocation,
+                         shell, str(self.completions_dir / f"completions.{shell}")],
+                        cwd=root, env=env, capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stderr, "")
+                    self.assertEqual(result.stdout.splitlines(), ["<two words>", "<ripgrep>"])
+                    self.assertEqual(
+                        [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()],
+                        [
+                            ["__complete", "info", "0", "--", "", "later arg"],
+                            ["__complete", "info", "0", "--", "fail"],
+                        ],
+                    )
+
     def run_nushell(
         self, script: str, *, fail_completer: bool = False,
         structured_response: object | None = None,

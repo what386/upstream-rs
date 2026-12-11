@@ -83,6 +83,9 @@ impl<'a> BuildOperation<'a> {
         }
 
         let package_id = Package::key(&resolved_provider, &resolved_repo_slug);
+        if !input.dry_run && self.package_database.package_exists(&package_id)? {
+            bail!("Package '{}' already exists", package_id);
+        }
         let build_name = resolved_repo_slug
             .rsplit('/')
             .next()
@@ -227,7 +230,7 @@ impl<'a> BuildOperation<'a> {
             .unwrap_or("latest");
 
         output::print_transaction_table_compact(&[output::TransactionRow::single_version(
-            package_id,
+            &package_id,
             new_version,
             disk_impact.net,
             disk_impact.download,
@@ -270,7 +273,7 @@ impl<'a> BuildOperation<'a> {
         );
 
         let mut package = Package::with_defaults(
-            Package::key(&resolved_provider, &resolved_repo_slug),
+            package_id,
             resolved_repo_slug,
             Filetype::Binary,
             None,

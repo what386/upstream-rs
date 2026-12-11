@@ -122,9 +122,10 @@ _upstream_dynamic() {
     esac
     local offset=2
     local cursor=$((COMP_CWORD - offset))
+    (( cursor >= 0 )) || return 0
     local -a words=("${COMP_WORDS[@]:offset}")
     local -a dynamic
-    mapfile -t dynamic < <(command upstream __complete "$command" "$cursor" -- "${words[@]}")
+    mapfile -t dynamic < <(command upstream __complete "$command" "$cursor" -- "${words[@]}" 2>/dev/null)
     COMPREPLY+=("${dynamic[@]}")
 }
 complete -F _upstream_dynamic -o nosort -o bashdefault -o default upstream
@@ -162,9 +163,11 @@ _upstream_dynamic() {
         *) return ;;
     esac
     local cursor=$((CURRENT - 3))
-    local -a dynamic
-    dynamic=(${(f)"$(command upstream __complete "$command" "$cursor" -- ${words[@]:3})"})
-    compadd -- $dynamic
+    (( cursor >= 0 )) || return 0
+    local candidates
+    candidates=$(command upstream __complete "$command" "$cursor" -- "${words[@]:2}" 2>/dev/null) || return 0
+    [[ -n $candidates ]] || return 0
+    compadd -- "${(@f)candidates}"
 }
 compdef _upstream_dynamic upstream
 "#
