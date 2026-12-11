@@ -32,3 +32,7 @@
       @created 2026-12-11 19:08
       @completed 2026-12-11 19:08
 
+- [x] fix: persist trust mode on install
+      @created 2026-12-11 19:23
+      @completed 2026-12-11 19:23
+
