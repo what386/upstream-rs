@@ -1,7 +1,7 @@
 use anyhow::{Result, anyhow};
 
 use crate::{
-    application::operations::hooks_op::{check, cleanup, initialize, purge_data},
+    application::operations::hooks_op::{check, cleanup, initialize},
     output,
     utils::static_paths::UpstreamPaths,
 };
@@ -37,23 +37,6 @@ pub fn run_hooks_clean(paths: &UpstreamPaths) -> Result<()> {
         "{}",
         output::success("Hooks complete: shell integration removed.")
     );
-
-    Ok(())
-}
-
-pub fn run_hooks_purge(paths: &UpstreamPaths) -> Result<()> {
-    output::confirm_or_cancel(
-        format!(
-            "Delete upstream data directory '{}' and remove shell hooks?",
-            paths.dirs.data_dir.display()
-        ),
-        false,
-    )?;
-
-    cleanup(paths)?;
-    purge_data(paths)?;
-    println!("{}", output::success("Hooks purge complete."));
-    output::action_note(format!("Deleted '{}'", paths.dirs.data_dir.display()));
 
     Ok(())
 }

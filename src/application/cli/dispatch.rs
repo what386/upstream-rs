@@ -28,6 +28,19 @@ impl Cli {
             None
         };
 
+        #[cfg(windows)]
+        if requires_lock
+            && let Err(error) =
+                crate::services::packaging::PackageActivator::cleanup_transient_snapshots(paths)
+        {
+            eprintln!(
+                "{}",
+                output::warning(format!(
+                    "Could not remove a previous replacement snapshot: {error:#}. Run `upstream doctor --fix` after the conflicting process exits."
+                ))
+            );
+        }
+
         Self::dispatch_command(command, paths, app_config).await
     }
 }
@@ -44,7 +57,6 @@ impl Cli {
                 HooksAction::Init => commands::hooks::run_hooks_init(paths),
                 HooksAction::Check => commands::hooks::run_hooks_check(paths),
                 HooksAction::Clean => commands::hooks::run_hooks_clean(paths),
-                HooksAction::Purge => commands::hooks::run_hooks_purge(paths),
             },
             Commands::Install {
                 repo_slug,

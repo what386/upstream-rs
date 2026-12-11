@@ -29,6 +29,22 @@ const SOURCE_LINE_BASH: &str =
     "[ -f $HOME/.upstream/generated/paths.sh ] && source $HOME/.upstream/generated/paths.sh";
 
 #[cfg(unix)]
+const ZSH_FPATH_MARKER: &str = "# Upstream managed zsh completions";
+
+#[cfg(unix)]
+fn zsh_fpath_line(paths: &UpstreamPaths) -> String {
+    let dir = paths
+        .integration
+        .zsh_completions_dir
+        .to_string_lossy()
+        .replace('\'', "'\\''");
+    format!(
+        "typeset -U fpath; fpath=('{}' \"${{fpath[@]}}\") {}",
+        dir, ZSH_FPATH_MARKER
+    )
+}
+
+#[cfg(unix)]
 const SOURCE_LINE_FISH: &str =
     "test -f $HOME/.upstream/generated/paths.sh; and source $HOME/.upstream/generated/paths.sh";
 
@@ -83,14 +99,6 @@ fn create_package_database_file(paths: &UpstreamPaths) -> Result<()> {
 
 fn create_trust_file(paths: &UpstreamPaths) -> Result<()> {
     TrustStorage::new(&paths.metadata.trust_file)?.ensure_exists()
-}
-
-pub fn purge_data(paths: &UpstreamPaths) -> Result<()> {
-    if paths.dirs.data_dir.exists() {
-        fs::remove_dir_all(&paths.dirs.data_dir)?;
-    }
-
-    Ok(())
 }
 
 pub fn check(paths: &UpstreamPaths) -> Result<InitCheckReport> {
@@ -249,6 +257,7 @@ fn update_shell_profiles(paths: &UpstreamPaths) -> io::Result<()> {
                 add_line_to_profile(paths, ".bashrc", SOURCE_LINE_BASH)?;
             }
             "zsh" => {
+                add_line_to_profile(paths, ".zshenv", &zsh_fpath_line(paths))?;
                 add_line_to_profile(paths, ".zshrc", SOURCE_LINE_BASH)?;
             }
             "fish" => {
@@ -344,6 +353,7 @@ fn check_unix_integration(paths: &UpstreamPaths, report: &mut InitCheckReport) -
                 profiles_to_check.insert((".bashrc".to_string(), SOURCE_LINE_BASH.to_string()));
             }
             "zsh" => {
+                profiles_to_check.insert((".zshenv".to_string(), zsh_fpath_line(paths)));
                 profiles_to_check.insert((".zshrc".to_string(), SOURCE_LINE_BASH.to_string()));
             }
             "fish" => {
@@ -397,6 +407,11 @@ fn check_unix_integration(paths: &UpstreamPaths, report: &mut InitCheckReport) -
 
 #[cfg(unix)]
 fn profile_path(paths: &UpstreamPaths, profile: &str) -> std::path::PathBuf {
+    if matches!(profile, ".zshenv" | ".zshrc")
+        && let Some(zdotdir) = std::env::var_os("ZDOTDIR").filter(|value| !value.is_empty())
+    {
+        return Path::new(&zdotdir).join(profile);
+    }
     if let Ok(relative) = Path::new(profile).strip_prefix(".config") {
         paths.integration.xdg_config_dir.join(relative)
     } else {
@@ -437,6 +452,17 @@ fn add_line_to_profile(paths: &UpstreamPaths, relative_path: &str, line: &str) -
 
 #[cfg(unix)]
 pub fn cleanup(paths: &UpstreamPaths) -> Result<()> {
+    let zshenv = profile_path(paths, ".zshenv");
+    if zshenv.is_file() {
+        let content = fs::read_to_string(&zshenv)?;
+        let cleaned = content
+            .split_inclusive('\n')
+            .filter(|line| !line.trim_end().ends_with(ZSH_FPATH_MARKER))
+            .collect::<String>();
+        if cleaned != content {
+            fs::write(zshenv, cleaned)?;
+        }
+    }
     for shell in installed_shell_commands() {
         let profile = match shell.as_str() {
             "bash" | "sh" => Some(".bashrc"),
@@ -501,7 +527,6 @@ fn check_windows_integration(paths: &UpstreamPaths, report: &mut InitCheckReport
 
 #[cfg(test)]
 mod tests {
-    use super::purge_data;
     use crate::storage::manifest::{CURRENT_LAYOUT_VERSION, MANIFEST_FILE_NAME};
     use crate::utils::static_paths::{
         AppDirs, ConfigPaths, GeneratedPaths, InstallPaths, IntegrationPaths, MetadataPaths,
@@ -552,11 +577,7 @@ mod tests {
                 archives_dir: dirs.packages_dir.join("archives"),
                 tmp_dir: dirs.data_dir.join("tmp"),
             },
-            state: StatePaths {
-                symlinks_dir: dirs.state_dir.join("symlinks"),
-                icons_dir: dirs.state_dir.join("icons"),
-                lock_file: dirs.state_dir.join("lock"),
-            },
+            state: StatePaths::new(&dirs),
             integration: IntegrationPaths::from_xdg_dirs(
                 &dirs.user_dir.join(".local/share"),
                 &dirs.user_dir.join(".config"),
@@ -701,21 +722,45 @@ mod tests {
         cleanup(&root).expect("cleanup");
     }
 
+    #[cfg(unix)]
     #[test]
-    fn purge_data_removes_data_dir_but_keeps_config_dir() {
-        let root = temp_root("purge");
-        let paths = test_paths(&root);
-        fs::create_dir_all(&paths.dirs.data_dir).expect("create data dir");
-        fs::create_dir_all(&paths.dirs.config_dir).expect("create config dir");
-        fs::write(paths.dirs.data_dir.join("data"), b"data").expect("write data");
-        fs::write(paths.dirs.config_dir.join("config.toml"), b"").expect("write config");
+    fn fresh_zsh_loads_managed_completions() {
+        use std::process::Command;
 
-        purge_data(&paths).expect("purge data");
-
-        assert!(!paths.dirs.data_dir.exists());
-        assert!(paths.dirs.config_dir.exists());
-
-        cleanup(&root).expect("cleanup");
+        let root = temp_root("zsh-completions");
+        let mut paths = test_paths(&root);
+        paths.integration.zsh_completions_dir = root.join("managed ' completions");
+        fs::create_dir_all(&paths.integration.zsh_completions_dir).unwrap();
+        fs::write(
+            paths
+                .integration
+                .zsh_completions_dir
+                .join("_upstream-fixture"),
+            "#compdef upstream-fixture\n",
+        )
+        .unwrap();
+        fs::write(root.join(".zshenv"), super::zsh_fpath_line(&paths)).unwrap();
+        let output = match Command::new("zsh")
+            .env("ZDOTDIR", &root)
+            .args([
+                "-c",
+                "autoload -Uz compinit\ncompinit -u -D\n(( ${+_comps[upstream-fixture]} ))",
+            ])
+            .output()
+        {
+            Ok(output) => output,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                cleanup(&root).unwrap();
+                return;
+            }
+            Err(error) => panic!("{error}"),
+        };
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        cleanup(&root).unwrap();
     }
 
     #[cfg(unix)]

@@ -421,10 +421,7 @@ pub enum Commands {
         action: CacheAction,
     },
 
-    /// Manage shell PATH hooks and local upstream data
-    #[command(long_about = "Manage shell PATH hooks and local upstream data.\n\n\
-        Clean removes shell integration and keeps local data. Purge also deletes the data \
-        directory, including installed packages.")]
+    /// Manage shell PATH hooks
     Hooks {
         #[command(subcommand)]
         action: HooksAction,
@@ -486,12 +483,14 @@ impl Commands {
             Commands::Cache { action } => {
                 matches!(action, CacheAction::Clean { dry_run: false, .. })
             }
-            Commands::Config { action } => {
-                !matches!(action, ConfigAction::Get { .. } | ConfigAction::List)
-            }
-            Commands::Auth { action } => {
-                !matches!(action, AuthAction::Get { .. } | AuthAction::List)
-            }
+            Commands::Config { action } => !matches!(
+                action,
+                ConfigAction::Get { .. } | ConfigAction::List | ConfigAction::Edit
+            ),
+            Commands::Auth { action } => !matches!(
+                action,
+                AuthAction::Get { .. } | AuthAction::List | AuthAction::Edit
+            ),
             Commands::Install { .. }
             | Commands::Build { .. }
             | Commands::Remove { .. }
@@ -633,13 +632,6 @@ pub enum HooksAction {
     #[command(long_about = "Remove shell PATH hooks.\n\n\
         Keeps installed packages and local data.")]
     Clean,
-
-    /// Remove hooks and delete the local upstream data directory
-    #[command(
-        long_about = "Remove hooks and delete the local upstream data directory.\n\n\
-        Deletes installed packages, metadata, caches, config, and trust keys."
-    )]
-    Purge,
 }
 
 #[derive(Subcommand)]
