@@ -1,11 +1,14 @@
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, anyhow, bail};
 
-use crate::routines::build::{
-    BuildProfile,
-    profiles::{BuildProfileHandler, emit_line_callback, run_command_with_line_callback},
+use crate::routines::{
+    build::{
+        BuildProfile,
+        profiles::{BuildProfileHandler, emit_line_callback, run_command_with_line_callback},
+    },
+    subprocess::run_command_output,
 };
 
 pub struct GoProfile;
@@ -38,15 +41,17 @@ impl GoProfile {
     }
 
     fn command_target(project_dir: &Path, preferred_name: &str) -> Result<String> {
-        let output = Command::new("go")
-            .arg("list")
-            .arg("-buildvcs=false")
-            .arg("-f")
-            .arg("{{if eq .Name \"main\"}}{{.ImportPath}}{{end}}")
-            .arg("./...")
-            .current_dir(project_dir)
-            .output()
-            .context("Failed to inspect Go packages. Is Go installed?")?;
+        let output = run_command_output(
+            Command::new("go")
+                .arg("list")
+                .arg("-buildvcs=false")
+                .arg("-f")
+                .arg("{{if eq .Name \"main\"}}{{.ImportPath}}{{end}}")
+                .arg("./...")
+                .current_dir(project_dir)
+                .stdin(Stdio::null()),
+        )
+        .context("Failed to inspect Go packages. Is Go installed?")?;
 
         if !output.status.success() {
             bail!(

@@ -1,11 +1,14 @@
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, anyhow, bail};
 
-use crate::routines::build::{
-    BuildProfile,
-    profiles::{BuildProfileHandler, emit_line_callback, run_command_with_line_callback},
+use crate::routines::{
+    build::{
+        BuildProfile,
+        profiles::{BuildProfileHandler, emit_line_callback, run_command_with_line_callback},
+    },
+    subprocess::run_command_output,
 };
 
 pub struct DotnetProfile;
@@ -59,14 +62,16 @@ impl DotnetProfile {
     }
 
     fn project_properties(project: &Path) -> Result<(String, String)> {
-        let output = Command::new("dotnet")
-            .arg("msbuild")
-            .arg(project)
-            .arg("-nologo")
-            .arg("-getProperty:OutputType")
-            .arg("-getProperty:AssemblyName")
-            .output()
-            .context("Failed to inspect .NET project metadata. Is .NET SDK installed?")?;
+        let output = run_command_output(
+            Command::new("dotnet")
+                .arg("msbuild")
+                .arg(project)
+                .arg("-nologo")
+                .arg("-getProperty:OutputType")
+                .arg("-getProperty:AssemblyName")
+                .stdin(Stdio::null()),
+        )
+        .context("Failed to inspect .NET project metadata. Is .NET SDK installed?")?;
 
         if !output.status.success() {
             bail!(

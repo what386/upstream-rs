@@ -44,3 +44,11 @@
       @created 2026-12-11 20:08
       @completed 2026-12-11 20:08
 
+- [x] feat: bound extraction to a reasonable limit
+      @created 2026-12-11 20:17
+      @completed 2026-12-11 20:17
+
+- [x] feat: cancellable builds for go/dotnet
+      @created 2026-12-11 21:07
+      @completed 2026-12-11 21:07
+
