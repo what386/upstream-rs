@@ -2,13 +2,13 @@ use crate::application::cancellation;
 use anyhow::{Result, anyhow};
 use bzip2::read::BzDecoder;
 use flate2::read::GzDecoder;
+use liblzma::read::XzDecoder;
 use std::borrow::Cow;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 use std::time::Instant;
 use tar::Archive;
-use xz2::read::XzDecoder;
 use zip::ZipArchive;
 use zstd::Decoder as ZstdDecoder;
 
@@ -113,7 +113,7 @@ fn finish_extraction(path: &Path, result: Result<PathBuf>) -> Result<PathBuf> {
     result
 }
 
-fn safe_join_extract_path(extract_dir: &Path, entry_path: &Path) -> Result<PathBuf> {
+pub(super) fn safe_join_extract_path(extract_dir: &Path, entry_path: &Path) -> Result<PathBuf> {
     if entry_path.is_absolute() {
         return Err(anyhow!(
             "Archive entry has absolute path '{}'",
@@ -138,7 +138,7 @@ fn safe_join_extract_path(extract_dir: &Path, entry_path: &Path) -> Result<PathB
     Ok(out)
 }
 
-fn reject_symlink_components(root: &Path, path: &Path) -> Result<()> {
+pub(super) fn reject_symlink_components(root: &Path, path: &Path) -> Result<()> {
     let relative = path.strip_prefix(root)?;
     let mut current = root.to_path_buf();
     for component in relative.components() {

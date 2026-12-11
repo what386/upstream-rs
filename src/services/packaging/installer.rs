@@ -671,8 +671,19 @@ impl<'a> PackageInstaller<'a> {
                         package,
                         add_entry == Some(true),
                         message_callback,
+                        &mut |extracted, total| {
+                            if extracted == 0 {
+                                progress!(
+                                    progress_callback,
+                                    PackageProgressEvent::Phase(PackagePhase::ExtractingPackage)
+                                );
+                            }
+                            progress!(
+                                progress_callback,
+                                PackageProgressEvent::Extraction { extracted, total }
+                            );
+                        },
                     )
-                    .await
                     .context("Failed to install AppImage")
                 }
 

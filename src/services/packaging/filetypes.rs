@@ -337,12 +337,13 @@ fn extract_wrapped_executable(
 }
 
 #[cfg(target_os = "linux")]
-pub(super) async fn handle_appimage<H>(
+pub(super) fn handle_appimage<H>(
     workspace: &InstallWorkspace,
     asset_path: &Path,
     mut package: Package,
     add_entry: bool,
     message_callback: &mut Option<H>,
+    extraction_progress: &mut dyn FnMut(u64, u64),
 ) -> Result<Package>
 where
     H: FnMut(&str),
@@ -392,9 +393,10 @@ where
     };
 
     let integration_root = if let Some(extractor) = &extractor {
-        match extractor.extract(&out_path, message_callback).await {
+        match extractor.extract(&out_path, message_callback, Some(extraction_progress)) {
             Ok(root) => Some(root),
             Err(err) => {
+                crate::application::cancellation::check()?;
                 message!(
                     message_callback,
                     "{}",

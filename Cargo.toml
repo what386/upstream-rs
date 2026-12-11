@@ -77,7 +77,7 @@ sevenz-rust2 = { version = "0.27.0", default-features = false, features = [
     "ppmd",
 ] }
 tar = "0.4"
-xz2 = { version = "0.1.7", features = ["static"] }
+liblzma = { version = "0.4.8", default-features = false, features = ["static"] }
 zip = { version = "9.9", default-features = false, features = [
     "deflate-flate2-zlib-rs",
 ] }
@@ -109,6 +109,9 @@ tracing-subscriber = { version = "0.3", default-features = false, features = [
 ] }
 
 # Platform stuff
+[target.'cfg(target_os = "linux")'.dependencies]
+backhand = { version = "0.25.5", default-features = false, features = ["gzip", "xz", "zstd", "lz4", "lzo", "error-strings"] }
+
 [target.'cfg(windows)'.dependencies]
 same-file = "1.0"
 winapi = { version = "0.3", features = [
