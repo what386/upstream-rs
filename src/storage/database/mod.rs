@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail};
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 mod api;
 mod executables;
@@ -11,7 +11,7 @@ mod settings;
 pub use api::PackageDatabase;
 pub use settings::PackageSettings;
 
-pub const PACKAGE_DB_SCHEMA_VERSION: u32 = 14;
+pub const PACKAGE_DB_SCHEMA_VERSION: u32 = 15;
 pub const MIN_PACKAGE_DB_SCHEMA_VERSION: u32 = 11;
 
 const SCHEMA_SQL: &str = include_str!("schema.sql");
@@ -70,6 +70,16 @@ fn migrate_schema(conn: &Connection, mut current_version: u32) -> Result<()> {
             11 => (MIGRATION_011_TO_012, 12),
             12 => (MIGRATION_012_TO_013, 13),
             13 => (MIGRATION_013_TO_014, 14),
+            14 => {
+                // Another connection may have migrated the database while waiting for the write lock.
+                let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+                if schema_version(&tx)? == 14 {
+                    tx.execute_batch(include_str!("migrations/014-to-015.sql"))
+                        .context("Failed to migrate executable order from schema 14 to 15")?;
+                }
+                tx.commit()?;
+                break;
+            }
             version => bail!(
                 "Unsupported package database schema version {}. Expected version {} or earlier.",
                 version,
@@ -102,10 +112,48 @@ fn schema_version(conn: &Connection) -> Result<u32> {
 mod tests {
     use super::*;
 
+    fn schema_before_executable_order() -> String {
+        SCHEMA_SQL.replace("    position INTEGER CHECK (position >= 0),\n", "")
+    }
+
+    #[test]
+    fn migrates_v14_without_assigning_a_primary_to_legacy_packages() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(&schema_before_executable_order())
+            .unwrap();
+        conn.execute_batch(
+            "PRAGMA user_version = 14;
+             INSERT INTO packages (id, repo_slug, filetype, version_major, version_minor,
+                 version_patch, version_is_prerelease, channel, provider, install_type,
+                 is_pinned, last_upgraded)
+             VALUES ('github:owner/cmake', 'owner/cmake', 'Archive', 1, 0, 0, 0,
+                 'Stable', 'Github', 'Release', 0, '2026-01-01T00:00:00Z');
+             INSERT INTO package_executables VALUES
+                 ('github:owner/cmake', '/tools/bin/cmake', 'cmake'),
+                 ('github:owner/cmake', '/tools/bin/ccmake', 'ccmake');",
+        )
+        .unwrap();
+        initialize(&conn).unwrap();
+        assert_eq!(schema_version(&conn).unwrap(), PACKAGE_DB_SCHEMA_VERSION);
+        let mut package = crate::models::upstream::Package::with_defaults(
+            "github:owner/cmake".into(),
+            "owner/cmake".into(),
+            crate::models::common::enums::Filetype::Archive,
+            None,
+            None,
+            crate::models::common::enums::Channel::Stable,
+            crate::models::common::enums::Provider::Github,
+            None,
+        );
+        executables::load_executables(&conn, &mut package).unwrap();
+        assert_eq!(package.primary_executable_name(), "ccmake");
+        assert!(package.executable_order_is_legacy);
+    }
+
     #[test]
     fn migrates_v13_provider_constraint_without_losing_relations() {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch(&SCHEMA_SQL.replace(", 'CratesIo'", ""))
+        conn.execute_batch(&schema_before_executable_order().replace(", 'CratesIo'", ""))
             .unwrap();
         conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA user_version = 13;
             INSERT INTO packages (id, repo_slug, filetype, version_major, version_minor, version_patch, version_is_prerelease, channel, provider, install_type, is_pinned, last_upgraded)
@@ -113,7 +161,7 @@ mod tests {
             INSERT INTO package_executables VALUES ('github:owner/tool', '/tools/tool', 'tool');
             INSERT INTO patterns VALUES ('github:owner/tool', 'match', 0, 'linux');").unwrap();
         initialize(&conn).unwrap();
-        assert_eq!(schema_version(&conn).unwrap(), 14);
+        assert_eq!(schema_version(&conn).unwrap(), PACKAGE_DB_SCHEMA_VERSION);
         assert!(
             !conn
                 .prepare("PRAGMA foreign_key_check")
@@ -142,7 +190,7 @@ mod tests {
     #[test]
     fn migrates_v11_provider_constraint_and_preserves_package_relations() {
         let conn = Connection::open_in_memory().unwrap();
-        let legacy_schema = SCHEMA_SQL
+        let legacy_schema = schema_before_executable_order()
             .replace("\r\n", "\n")
             .replace(", 'AppImageHub'", "")
             .replace("    desktop_launch_options TEXT,\n", "");

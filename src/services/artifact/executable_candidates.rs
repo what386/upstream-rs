@@ -2,6 +2,7 @@
 #[cfg(unix)]
 use std::io::Read;
 use std::{
+    cmp::Reverse,
     fs,
     path::{Path, PathBuf},
 };
@@ -39,24 +40,67 @@ pub fn find_executables(directory_path: &Path, preferred_name: &str) -> Vec<Path
         }
     }
 
-    sort_executables(&mut paths, preferred_name);
+    paths.sort();
+    rank_executables(&mut paths, preferred_name);
     paths
 }
 
-fn sort_executables(paths: &mut [PathBuf], preferred_name: &str) {
-    paths.sort_by(|left, right| {
-        let left_preferred = left
-            .file_name()
-            .is_some_and(|name| name.eq_ignore_ascii_case(preferred_name));
+/// Rank name matches while preserving the caller's order for equally good names.
+pub(crate) fn rank_executables(paths: &mut [PathBuf], preferred_name: &str) {
+    paths.sort_by_cached_key(|path| Reverse(command_name_score(path, preferred_name)));
+}
 
-        let right_preferred = right
-            .file_name()
-            .is_some_and(|name| name.eq_ignore_ascii_case(preferred_name));
+fn command_name_score(path: &Path, preferred_name: &str) -> u8 {
+    let Some(filename) = path.file_name().and_then(|name| name.to_str()) else {
+        return 0;
+    };
+    if preferred_name.is_empty() {
+        return 0;
+    }
+    let filename = filename.to_ascii_lowercase();
+    let preferred = preferred_name.to_ascii_lowercase();
+    let filename = filename.strip_suffix(".exe").unwrap_or(&filename);
+    let preferred = preferred.strip_suffix(".exe").unwrap_or(&preferred);
+    if filename == preferred {
+        return 10;
+    }
 
-        right_preferred
-            .cmp(&left_preferred)
-            .then_with(|| left.cmp(right))
+    let filename = filename.replace('_', "-");
+    let preferred = preferred.replace('_', "-");
+    if filename == preferred {
+        return 6;
+    }
+    let filename = filename.strip_suffix("-cli").unwrap_or(&filename);
+    let preferred = preferred.strip_suffix("-cli").unwrap_or(&preferred);
+    if !preferred.is_empty() && filename == preferred {
+        return 3;
+    }
+    0
+}
+
+/// Match the previous executable by its relative path, or by its filename
+/// when a release moves the only command with that name.
+pub(crate) fn prefer_previous_executable(
+    paths: &mut [PathBuf],
+    root: &Path,
+    previous: Option<&Path>,
+) {
+    let Some(previous) = previous else {
+        return;
+    };
+    let original = root.join(previous);
+    let index = paths.iter().position(|path| *path == original).or_else(|| {
+        let mut matches = paths
+            .iter()
+            .enumerate()
+            .filter(|(_, path)| path.file_name() == previous.file_name())
+            .map(|(index, _)| index);
+        let index = matches.next()?;
+        matches.next().is_none().then_some(index)
     });
+    if let Some(index) = index {
+        paths[..=index].rotate_right(1);
+    }
 }
 
 pub(crate) fn reuse_archive_executables(
@@ -163,7 +207,8 @@ pub struct ExecutableCandidate {
 
 /// Scores rank evidence, rather than representing a probability: executable
 /// permissions 90, a native binary header 80, or a script shebang 25. An exact
-/// match with the preferred command name adds 10 points.
+/// match with the preferred command name adds 10 points, with smaller
+/// bonuses for naming variations.
 pub fn find_executable_candidates(
     directory: &Path,
     preferred_name: &str,
@@ -185,14 +230,8 @@ pub fn find_executable_candidates(
                     executable_header_score(&path)
                 };
 
-                if let Some(mut score) = score {
-                    if path
-                        .file_name()
-                        .is_some_and(|name| name.eq_ignore_ascii_case(preferred_name))
-                    {
-                        score += 10;
-                    }
-
+                if let Some(score) = score {
+                    let score = score + command_name_score(&path, preferred_name);
                     paths.push(ExecutableCandidate { path, score });
                 }
             }
@@ -388,6 +427,30 @@ mod tests {
         {
             base.to_string()
         }
+    }
+
+    #[test]
+    fn ranks_exact_and_simple_name_variants_without_promoting_helpers() {
+        let mut paths = [
+            "a-helper",
+            "tool-cli-helper",
+            "tool",
+            "tool_cli",
+            "Tool-Cli.EXE",
+        ]
+        .map(PathBuf::from);
+        super::rank_executables(&mut paths, "tool-cli");
+        assert_eq!(
+            paths,
+            [
+                "Tool-Cli.EXE",
+                "tool_cli",
+                "tool",
+                "a-helper",
+                "tool-cli-helper"
+            ]
+            .map(PathBuf::from)
+        );
     }
 
     #[test]

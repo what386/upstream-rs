@@ -298,12 +298,22 @@ mod tests {
             path: PathBuf::from("/packages/old/bin/old"),
             name: "old".to_string(),
         });
+        package.executables.push(PackageExecutable {
+            path: PathBuf::from("/packages/old/bin/helper"),
+            name: "helper".to_string(),
+        });
         db.upsert_package(&package).expect("store package");
+        let stored = db.get_package("old").unwrap().unwrap();
+        assert_eq!(stored.primary_executable_name(), "old");
 
         db.rename_alias("old", "new").expect("rename alias");
 
         let reloaded = PackageDatabase::open(&path).expect("reload database");
-        assert!(reloaded.get_package("old").expect("load package").is_some());
+        let package = reloaded.get_package("old").expect("load package").unwrap();
+        let primary = package.primary_executable().unwrap();
+        assert_eq!(primary.name, "new");
+        assert_eq!(primary.path, Path::new("/packages/old/bin/old"));
+        assert_eq!(package.executables[1].name, "helper");
         assert!(
             !reloaded
                 .executable_alias_exists("old")

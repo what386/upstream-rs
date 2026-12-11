@@ -29,6 +29,7 @@ fn set_executable_aliases(
     paths: Vec<std::path::PathBuf>,
     primary_alias: Option<String>,
 ) {
+    package.executable_order_is_legacy = false;
     package.executables = paths
         .into_iter()
         .enumerate()
@@ -138,12 +139,17 @@ where
     message!(message_callback, "Searching for executable ...");
 
     let preferred_name = package.repo_slug.rsplit('/').next().unwrap_or_default();
-    let executable_paths = discover_archive_executables(
+    let mut executable_paths = discover_archive_executables(
         &out_path,
         preferred_name,
         &workspace.previous_executables,
         workspace.executable_selector,
     )?;
+    executable_candidates::prefer_previous_executable(
+        &mut executable_paths,
+        &out_path,
+        workspace.previous_primary.as_deref(),
+    );
 
     if executable_paths.is_empty() {
         anyhow::bail!(
@@ -208,13 +214,14 @@ fn discover_archive_executables_with(
         return Ok(executables);
     }
 
-    let reused = executable_candidates::reuse_archive_executables(
+    let mut reused = executable_candidates::reuse_archive_executables(
         root,
         preferred_name,
         previous_executables,
     );
 
     if !reused.is_empty() {
+        executable_candidates::rank_executables(&mut reused, preferred_name);
         return Ok(reused);
     }
 
@@ -457,13 +464,26 @@ pub(super) fn handle_local_files(
         std::fs::copy(binary, &destination)
             .with_context(|| format!("Failed to stage '{}'", binary.display()))?;
         permission_handler::make_executable(&destination)?;
-        paths.push(PackageExecutable {
-            name: local_executable_name(&destination)?,
-            path: destination,
-        });
+        paths.push(destination);
     }
 
-    package.executables = paths;
+    let preferred_name = package.repo_slug.rsplit('/').next().unwrap_or_default();
+    executable_candidates::rank_executables(&mut paths, preferred_name);
+    executable_candidates::prefer_previous_executable(
+        &mut paths,
+        &root,
+        workspace.previous_primary.as_deref(),
+    );
+    package.executables = paths
+        .into_iter()
+        .map(|path| {
+            Ok(PackageExecutable {
+                name: local_executable_name(&path)?,
+                path,
+            })
+        })
+        .collect::<Result<_>>()?;
+    package.executable_order_is_legacy = false;
     package.install_path = Some(root);
     package.last_upgraded = Timestamp::now();
     Ok(package)
@@ -827,6 +847,79 @@ mod tests {
             .unwrap()
             .is_empty()
         );
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn archive_upgrade_keeps_the_saved_primary_when_normal_discovery_prefers_another_command() {
+        use crate::{
+            models::{common::desktop_entry::DesktopEntry, upstream::PackageExecutable},
+            services::packaging::staging::InstallWorkspace,
+            utils::test_support,
+        };
+        use std::io::Write;
+        use zip::{ZipWriter, write::SimpleFileOptions};
+
+        let root = test_support::temp_root("upstream-archive-reuse", "primary");
+        let paths = test_support::upstream_paths(&root);
+        fs::create_dir_all(&root).unwrap();
+        let archive = root.join("version.zip");
+        let mut zip = ZipWriter::new(fs::File::create(&archive).unwrap());
+        for filename in ["bin/wezterm", "bin/driver", "bin/helper"] {
+            zip.start_file(
+                filename,
+                SimpleFileOptions::default().unix_permissions(0o755),
+            )
+            .unwrap();
+            zip.write_all(b"#!/bin/sh\n").unwrap();
+        }
+        zip.finish().unwrap();
+
+        let mut previous = package();
+        previous.filetype = Filetype::Archive;
+        let old_install = root.join("old-version");
+        previous.install_path = Some(old_install.clone());
+        previous.executables = vec![PackageExecutable {
+            path: old_install.join("bin/driver"),
+            name: "driver".into(),
+        }];
+
+        let prepare = |previous: &Package| {
+            let workspace = InstallWorkspace::new(&paths, &previous.id)
+                .unwrap()
+                .reuse_executables_from(previous);
+            let mut replacement = previous.clone();
+            replacement.install_path = None;
+            replacement.executables.clear();
+            super::handle_archive(
+                &workspace,
+                &archive,
+                &workspace.root().join("extract"),
+                replacement,
+                &mut None::<fn(&str)>,
+                &mut |_, _| {},
+            )
+            .unwrap()
+        };
+        let upgraded = prepare(&previous);
+        assert_eq!(upgraded.primary_executable_name(), "driver");
+        assert_eq!(upgraded.executables.len(), 3);
+        let driver = upgraded
+            .executables
+            .iter()
+            .find(|executable| executable.name == "driver")
+            .unwrap();
+        assert_eq!(driver.path.file_name().unwrap(), "driver");
+        assert_eq!(
+            DesktopEntry::from_package(&upgraded).exec,
+            Some(DesktopEntry::quote_exec_path(&driver.path))
+        );
+
+        previous.executable_order_is_legacy = true;
+        let upgraded = prepare(&previous);
+        assert_eq!(upgraded.primary_executable_name(), "wezterm");
+        assert!(!upgraded.executable_order_is_legacy);
 
         fs::remove_dir_all(root).unwrap();
     }

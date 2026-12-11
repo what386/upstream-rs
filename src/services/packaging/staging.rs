@@ -32,6 +32,7 @@ pub struct InstallWorkspace {
     pub icons_dir: PathBuf,
     pub units_dir: PathBuf,
     pub previous_executables: Vec<PathBuf>,
+    pub previous_primary: Option<PathBuf>,
     pub executable_selector: Option<super::ExecutableSelector>,
 }
 
@@ -65,6 +66,7 @@ impl InstallWorkspace {
             units_dir: root.join("units"),
             root,
             previous_executables: Vec::new(),
+            previous_primary: None,
             executable_selector: None,
         };
 
@@ -96,18 +98,29 @@ impl InstallWorkspace {
     /// persists these choices; keep only paths relative to the old install root.
     pub fn reuse_executables_from(mut self, package: &Package) -> Self {
         if let Some(root) = &package.install_path {
+            let relative_path = |path: &Path| {
+                let relative = path.strip_prefix(root).ok()?;
+                (!relative.as_os_str().is_empty()
+                    && relative
+                        .components()
+                        .all(|part| matches!(part, std::path::Component::Normal(_))))
+                .then(|| relative.to_path_buf())
+            };
             self.previous_executables = package
                 .executables
                 .iter()
-                .filter_map(|executable| {
-                    let relative = executable.path.strip_prefix(root).ok()?;
-                    (!relative.as_os_str().is_empty()
-                        && relative
-                            .components()
-                            .all(|part| matches!(part, std::path::Component::Normal(_))))
-                    .then(|| relative.to_path_buf())
-                })
+                .filter_map(|executable| relative_path(&executable.path))
                 .collect();
+            self.previous_primary = package
+                .primary_executable()
+                .filter(|_| !package.executable_order_is_legacy)
+                .and_then(|executable| {
+                    if executable.path == *root {
+                        executable.path.file_name().map(PathBuf::from)
+                    } else {
+                        relative_path(&executable.path)
+                    }
+                });
         }
 
         self

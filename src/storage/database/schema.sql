@@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS package_executables (
     package_id TEXT NOT NULL,
     path TEXT NOT NULL,
     name TEXT NOT NULL UNIQUE,
+    position INTEGER CHECK (position >= 0),
     PRIMARY KEY (package_id, path, name),
     FOREIGN KEY (package_id) REFERENCES packages(id) ON DELETE CASCADE ON UPDATE CASCADE
 );

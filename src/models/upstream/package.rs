@@ -57,6 +57,9 @@ pub struct Package {
     pub install_path: Option<PathBuf>,
     #[serde(default)]
     pub executables: Vec<PackageExecutable>,
+    /// Legacy database rows only have an alphabetical order.
+    #[serde(skip)]
+    pub(crate) executable_order_is_legacy: bool,
 
     pub last_upgraded: Timestamp,
 }
@@ -95,6 +98,7 @@ impl Package {
             icon_path: None,
             install_path: None,
             executables: Vec::new(),
+            executable_order_is_legacy: false,
 
             last_upgraded: Timestamp::now(),
         }
