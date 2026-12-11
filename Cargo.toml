@@ -1,6 +1,6 @@
 [package]
 name = "upstream-rs"
-version = "2.29.2"
+version = "2.29.3"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 readme = "README.md"
@@ -110,7 +110,14 @@ tracing-subscriber = { version = "0.3", default-features = false, features = [
 
 # Platform stuff
 [target.'cfg(target_os = "linux")'.dependencies]
-backhand = { version = "0.25.5", default-features = false, features = ["gzip", "xz", "zstd", "lz4", "lzo", "error-strings"] }
+backhand = { version = "0.25.5", default-features = false, features = [
+    "gzip",
+    "xz",
+    "zstd",
+    "lz4",
+    "lzo",
+    "error-strings",
+] }
 
 [target.'cfg(windows)'.dependencies]
 same-file = "1.0"
