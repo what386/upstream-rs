@@ -202,3 +202,51 @@ fn invalid_configuration_still_logs_command_failure() {
             .any(|event| event["fields"]["outcome"] == "failure")
     );
 }
+
+#[test]
+fn config_reset_recovers_from_invalid_toml() {
+    let home = TestHome::new("invalid toml");
+    let result = home.run(&["config", "reset", "--yes"], None);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(home.run(&["list", "--json"], None).status.success());
+}
+
+#[cfg(unix)]
+#[test]
+fn read_only_commands_and_config_edit_work_while_locked() {
+    let home = TestHome::new("");
+    assert!(home.run(&["list", "--json"], None).status.success());
+    let lock = fs::OpenOptions::new()
+        .write(true)
+        .open(home.0.join(".upstream/state/lock"))
+        .unwrap();
+    lock.try_lock().unwrap();
+    assert!(home.run(&["list", "--json"], None).status.success());
+
+    fs::write(home.0.join(".config/upstream/config.toml"), "invalid toml").unwrap();
+    let editor = home.0.join("editor");
+    fs::write(
+        &editor,
+        "#!/bin/sh\nprintf '[download]\\nlow_threads = 6\\n' > \"$1\"\n",
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&editor, fs::Permissions::from_mode(0o700)).unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_upstream"))
+        .env("UPSTREAM_TEST_HOME", &home.0)
+        .env("EDITOR", &editor)
+        .env_remove("VISUAL")
+        .args(["--no-pager", "config", "edit"])
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(home.run(&["list", "--json"], None).status.success());
+}

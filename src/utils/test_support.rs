@@ -47,11 +47,7 @@ pub fn upstream_paths(root: &Path) -> UpstreamPaths {
             archives_dir: dirs.packages_dir.join("archives"),
             tmp_dir: dirs.data_dir.join("tmp"),
         },
-        state: StatePaths {
-            symlinks_dir: dirs.state_dir.join("symlinks"),
-            icons_dir: dirs.state_dir.join("icons"),
-            lock_file: dirs.state_dir.join("lock"),
-        },
+        state: StatePaths::new(&dirs),
         integration: IntegrationPaths::from_xdg_dirs(
             &dirs.user_dir.join(".local/share"),
             &dirs.user_dir.join(".config"),

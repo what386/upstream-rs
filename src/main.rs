@@ -2,8 +2,9 @@ use console::style;
 
 use tracing::Instrument;
 use upstream_rs::application::cancellation::{self, Cancellation};
-use upstream_rs::application::cli::arguments::Cli;
+use upstream_rs::application::cli::arguments::{Cli, Commands, ConfigAction};
 use upstream_rs::logging;
+use upstream_rs::models::upstream::config::AppConfig;
 use upstream_rs::output;
 use upstream_rs::routines::migrate;
 use upstream_rs::storage::system::config::ConfigStorage;
@@ -11,9 +12,6 @@ use upstream_rs::storage::system::lock::LockStorage;
 use upstream_rs::utils::static_paths::UpstreamPaths;
 
 mod early;
-
-#[cfg(windows)]
-use upstream_rs::services::packaging::PackageActivator;
 
 fn main() {
     match early::run() {
@@ -118,25 +116,28 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
 }
 
 async fn run_command(cli: Cli, paths: &UpstreamPaths) -> anyhow::Result<()> {
-    #[cfg(windows)]
-    if let Err(error) = PackageActivator::cleanup_transient_snapshots(paths) {
-        eprintln!(
-            "{}",
-            output::warning(format!(
-                "Could not remove a previous replacement snapshot: {error:#}.\n
-                Run `upstream doctor --fix` after the conflicting process exits."
-            ))
-        );
-    }
-
     run_startup_migrations(paths)?;
     tracing::debug!("Startup migrations complete");
+    if matches!(
+        &cli.command,
+        Commands::Config {
+            action: ConfigAction::Edit | ConfigAction::Reset
+        }
+    ) {
+        return cli.run(paths, &AppConfig::default()).await;
+    }
     let config = ConfigStorage::new(&paths.config.config_file)?;
     cli.run(paths, config.get_config()).await
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
 fn run_startup_migrations(paths: &UpstreamPaths) -> anyhow::Result<()> {
+    use upstream_rs::storage::manifest::ManifestStorage;
+
+    let ledger = ManifestStorage::new(&ManifestStorage::path_for_root(&paths.dirs.data_dir))?;
+    if ledger.manifest().is_some() {
+        return Ok(());
+    }
     let _startup_lock = LockStorage::acquire(paths, "startup migrate")?;
 
     migrate::run(paths)?;

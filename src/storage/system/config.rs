@@ -19,13 +19,16 @@ pub struct ConfigStorage {
 
 impl ConfigStorage {
     pub fn new(config_file: &Path) -> Result<Self> {
-        let mut storage = Self {
-            config: AppConfig::default(),
-            config_file: config_file.to_path_buf(),
-        };
-
+        let mut storage = Self::with_defaults(config_file);
         storage.load_config()?;
         Ok(storage)
+    }
+
+    pub(crate) fn with_defaults(config_file: &Path) -> Self {
+        Self {
+            config: AppConfig::default(),
+            config_file: config_file.to_path_buf(),
+        }
     }
 
     /// Loads configuration from config.toml if it exists.
@@ -41,16 +44,8 @@ impl ConfigStorage {
         let mut raw: toml::Value =
             toml::from_str(&toml_str).context("Tried to parse an invalid config")?;
 
-        if raw
-            .as_table_mut()
-            .is_some_and(|table| table.remove("rollback").is_some())
-        {
-            let normalized = toml::to_string_pretty(&raw)
-                .context("Failed to remove obsolete rollback configuration")?;
-
-            write_atomic(&self.config_file, normalized.as_bytes()).with_context(|| {
-                format!("Failed to update config '{}'", self.config_file.display())
-            })?;
+        if let Some(table) = raw.as_table_mut() {
+            table.remove("rollback");
         }
 
         self.config = raw.try_into().context("Tried to parse an invalid config")?;
@@ -367,7 +362,7 @@ mod tests {
     }
 
     #[test]
-    fn load_removes_obsolete_rollback_section() {
+    fn obsolete_rollback_section_is_removed_on_save() {
         let path = temp_config_file("obsolete-rollback");
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).expect("create parent");
@@ -381,6 +376,8 @@ mod tests {
 
         let storage = ConfigStorage::new(&path).expect("config should load");
         assert_eq!(storage.get_config().download.low_threads, 6);
+        assert!(fs::read_to_string(&path).unwrap().contains("rollback"));
+        storage.save_config().expect("save config");
         assert!(
             !fs::read_to_string(&path)
                 .expect("read normalized config")
