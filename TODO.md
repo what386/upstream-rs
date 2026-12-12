@@ -1,7 +1,7 @@
 # TODO — upstream-cli
 
 @created: 2026-01-31
-@modified: 2026-12-11
+@modified: 2026-12-12
 
 
 ## Tasks
@@ -51,4 +51,8 @@
 - [x] feat: cancellable builds for go/dotnet
       @created 2026-12-11 21:07
       @completed 2026-12-11 21:07
+
+- [x] feat: zsync is now cancellable
+      @created 2026-12-12 00:24
+      @completed 2026-12-12 00:24
 
