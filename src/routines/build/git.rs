@@ -7,7 +7,7 @@ use jiff::Timestamp;
 use crate::models::common::enums::{Channel, Provider};
 use crate::models::common::version::Version;
 use crate::models::provider::Release;
-use crate::routines::subprocess::run_command_output;
+use crate::utils::subprocess::run_command_output;
 
 use super::downloader::{SourceDownload, SourceDownloader, cache_key};
 

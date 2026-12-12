@@ -1,19 +1,20 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, anyhow};
-use tokio::{io::AsyncReadExt, process::Command};
 
 use crate::{
+    application::cancellation,
     models::{
         common::enums::Filetype,
         provider::{Asset, Release},
         upstream::Package,
     },
     providers::{assets::filenames::filesystem_name, provider_manager::ProviderManager},
+    utils::subprocess::{Stream, run_command_with_chunks},
 };
 
 #[derive(Debug)]
@@ -221,13 +222,11 @@ where
     P: FnMut(u64, u64),
 {
     ensure_seed_file(seed_path)?;
-    let status = Command::new("zsync")
-        .arg("-V")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
+    let mut command = Command::new("zsync");
+    command.arg("-V");
+    let status = run_command_with_chunks(command, &cancellation::current(), |_, _| {})
         .await
-        .map_err(zsync_spawn_error)?;
+        .map_err(zsync_command_error)?;
 
     if !status.success() {
         return Err(anyhow!(
@@ -324,61 +323,25 @@ async fn run_zsync_update<P>(
 where
     P: FnMut(u64, u64),
 {
-    let mut child = Command::new("zsync")
+    let mut command = Command::new("zsync");
+    command
         .arg(format!("-i={}", seed_path.display()))
         .arg(format!("-o={}", output_path.display()))
         .arg(format!("-u={descriptor_url}"))
-        .arg(input_path)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(zsync_spawn_error)?;
+        .arg(input_path);
 
-    let mut stdout = child.stdout.take();
-    let mut stderr = child.stderr.take();
-    let mut stdout_done = stdout.is_none();
-    let mut stderr_done = stderr.is_none();
     let mut stdout_buf = Vec::new();
     let mut stderr_buf = Vec::new();
-    let mut stdout_chunk = [0_u8; 1024];
-    let mut stderr_chunk = [0_u8; 1024];
-
-    while !stdout_done || !stderr_done {
-        tokio::select! {
-            read = async {
-                match stdout.as_mut() {
-                    Some(stream) => stream.read(&mut stdout_chunk).await,
-                    None => Ok(0),
-                }
-            }, if !stdout_done => {
-                match read {
-                    Ok(0) => stdout_done = true,
-                    Ok(n) => {
-                        stdout_buf.extend_from_slice(&stdout_chunk[..n]);
-                        emit_zsync_progress(&stdout_buf, total_size, progress_callback);
-                    }
-                    Err(err) => return Err(anyhow!("Failed to read zsync stdout: {err}")),
-                }
-            }
-            read = async {
-                match stderr.as_mut() {
-                    Some(stream) => stream.read(&mut stderr_chunk).await,
-                    None => Ok(0),
-                }
-            }, if !stderr_done => {
-                match read {
-                    Ok(0) => stderr_done = true,
-                    Ok(n) => {
-                        stderr_buf.extend_from_slice(&stderr_chunk[..n]);
-                        emit_zsync_progress(&stderr_buf, total_size, progress_callback);
-                    }
-                    Err(err) => return Err(anyhow!("Failed to read zsync stderr: {err}")),
-                }
-            }
-        }
-    }
-
-    let status = child.wait().await.map_err(zsync_spawn_error)?;
+    let status = run_command_with_chunks(command, &cancellation::current(), |stream, bytes| {
+        let buffer = match stream {
+            Stream::Stdout => &mut stdout_buf,
+            Stream::Stderr => &mut stderr_buf,
+        };
+        let new_output = append_zsync_output(buffer, bytes);
+        emit_zsync_progress(new_output, total_size, progress_callback);
+    })
+    .await
+    .map_err(zsync_command_error)?;
 
     if status.success() {
         if let Some(cb) = progress_callback.as_mut() {
@@ -399,6 +362,16 @@ where
     };
 
     Err(anyhow!("zsync update failed: {detail}"))
+}
+
+fn append_zsync_output<'a>(buffer: &'a mut Vec<u8>, bytes: &[u8]) -> &'a [u8] {
+    // A percentage can start in one chunk and finish in the next.
+    let start = buffer
+        .iter()
+        .rposition(|byte| !byte.is_ascii_digit() && *byte != b'.')
+        .map_or(0, |index| index + 1);
+    buffer.extend_from_slice(bytes);
+    &buffer[start..]
 }
 
 fn emit_zsync_progress<P>(bytes: &[u8], total_size: u64, progress_callback: &mut Option<P>)
@@ -439,19 +412,19 @@ fn parse_zsync_percent(bytes: &[u8]) -> Option<f64> {
     value.parse::<f64>().ok().filter(|value| value.is_finite())
 }
 
-fn zsync_spawn_error(error: io::Error) -> anyhow::Error {
-    match error.kind() {
-        io::ErrorKind::NotFound => ZsyncNotFound.into(),
-        io::ErrorKind::PermissionDenied => {
+fn zsync_command_error(error: anyhow::Error) -> anyhow::Error {
+    match error.downcast_ref::<io::Error>().map(io::Error::kind) {
+        Some(io::ErrorKind::NotFound) => ZsyncNotFound.into(),
+        Some(io::ErrorKind::PermissionDenied) => {
             anyhow!("Required external binary 'zsync' is not executable")
         }
-        _ => anyhow!("Failed to execute 'zsync': {error}"),
+        _ => error.context("Failed to run 'zsync'"),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{find_asset, is_asset, parse_zsync_percent};
+    use super::{append_zsync_output, find_asset, is_asset, parse_zsync_percent};
     use crate::models::{
         common::Version,
         provider::{Asset, Release},
@@ -577,5 +550,17 @@ mod tests {
         assert_eq!(parse_zsync_percent(b"reading seed file 12.5%"), Some(12.5));
         assert_eq!(parse_zsync_percent(b"\rdownloading 100%"), Some(100.0));
         assert_eq!(parse_zsync_percent(b"no progress here"), None);
+    }
+
+    #[test]
+    fn parses_progress_split_across_chunks_without_repeating_previous_progress() {
+        let mut output = Vec::new();
+        let mut percent =
+            |bytes: &[u8]| parse_zsync_percent(append_zsync_output(&mut output, bytes));
+
+        assert_eq!(percent(b"\r10%\r12."), Some(10.0));
+        assert_eq!(percent(b"5%"), Some(12.5));
+        assert_eq!(percent(b" done"), None);
+        assert_eq!(output, b"\r10%\r12.5% done");
     }
 }

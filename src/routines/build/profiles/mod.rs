@@ -4,7 +4,7 @@ use anyhow::Result;
 
 use crate::routines::build::BuildProfile;
 
-pub use crate::routines::subprocess::run_command_with_line_callback;
+pub use crate::utils::subprocess::run_command_with_line_callback;
 
 pub mod cmake;
 pub mod dotnet;

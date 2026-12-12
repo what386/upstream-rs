@@ -3,13 +3,11 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, anyhow, bail};
 
-use crate::routines::{
-    build::{
-        BuildProfile,
-        profiles::{BuildProfileHandler, emit_line_callback, run_command_with_line_callback},
-    },
-    subprocess::run_command_output,
+use crate::routines::build::{
+    BuildProfile,
+    profiles::{BuildProfileHandler, emit_line_callback, run_command_with_line_callback},
 };
+use crate::utils::subprocess::run_command_output;
 
 pub struct GoProfile;
 

@@ -13,20 +13,27 @@ use crate::application::cancellation::{self, Cancellation};
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 #[derive(Clone, Copy)]
-enum Stream {
+pub(crate) enum Stream {
     Stdout,
     Stderr,
 }
 
-pub(super) fn run_command_output(command: &mut Command) -> Result<Output> {
+#[derive(Clone, Copy)]
+enum OutputMode {
+    Lines,
+    Chunks,
+}
+
+pub(crate) fn run_command_output(command: &mut Command) -> Result<Output> {
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
     let status = run_command(
         command,
         &cancellation::current(),
+        OutputMode::Chunks,
         |stream, bytes| match stream {
-            Stream::Stdout => stdout.extend_from_slice(bytes),
-            Stream::Stderr => stderr.extend_from_slice(bytes),
+            Stream::Stdout => stdout.extend_from_slice(&bytes),
+            Stream::Stderr => stderr.extend_from_slice(&bytes),
         },
     )?;
     Ok(Output {
@@ -42,30 +49,70 @@ pub fn run_command_with_line_callback(
     line_callback: &mut Option<&mut dyn FnMut(&str)>,
 ) -> Result<ExitStatus> {
     command.stdin(Stdio::null());
-    run_command(command, &cancellation::current(), |_, bytes| {
-        if let Some(callback) = line_callback.as_deref_mut() {
-            let line = match bytes.strip_suffix(b"\n") {
-                Some(line) => line.strip_suffix(b"\r").unwrap_or(line),
-                None => bytes,
-            };
-            callback(&String::from_utf8_lossy(line));
-        }
-    })
+    run_command(
+        command,
+        &cancellation::current(),
+        OutputMode::Lines,
+        |_, bytes| {
+            if let Some(callback) = line_callback.as_deref_mut() {
+                let line = match bytes.strip_suffix(b"\n") {
+                    Some(line) => line.strip_suffix(b"\r").unwrap_or(line),
+                    None => &bytes,
+                };
+                callback(&String::from_utf8_lossy(line));
+            }
+        },
+    )
     .with_context(|| context.to_owned())
+}
+
+/// Stream output to an async caller without waiting for newline-delimited output.
+pub(crate) async fn run_command_with_chunks(
+    mut command: Command,
+    cancellation: &Cancellation,
+    mut on_output: impl FnMut(Stream, &[u8]),
+) -> Result<ExitStatus> {
+    let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+    let cancellation = cancellation.clone();
+    let worker = tokio::task::spawn_blocking(move || {
+        run_command(
+            &mut command,
+            &cancellation,
+            OutputMode::Chunks,
+            |stream, bytes| {
+                let _ = sender.send((stream, bytes));
+            },
+        )
+    });
+    while let Some((stream, bytes)) = receiver.recv().await {
+        on_output(stream, &bytes);
+    }
+    worker.await.context("Subprocess task failed")?
 }
 
 fn read_stream(
     pipe: impl Read + Send + 'static,
     stream: Stream,
+    mode: OutputMode,
     sender: mpsc::Sender<(Stream, io::Result<Vec<u8>>)>,
 ) {
     thread::spawn(move || {
         let mut reader = BufReader::new(pipe);
         loop {
             let mut bytes = Vec::new();
-            let result = match reader.read_until(b'\n', &mut bytes) {
+            let read = match mode {
+                OutputMode::Lines => reader.read_until(b'\n', &mut bytes),
+                OutputMode::Chunks => {
+                    bytes.resize(4096, 0);
+                    reader.read(&mut bytes)
+                }
+            };
+            let result = match read {
                 Ok(0) => break,
-                Ok(_) => Ok(bytes),
+                Ok(len) => {
+                    bytes.truncate(len);
+                    Ok(bytes)
+                }
                 Err(error) => {
                     let _ = sender.send((stream, Err(error)));
                     break;
@@ -81,7 +128,8 @@ fn read_stream(
 fn run_command(
     command: &mut Command,
     cancellation: &Cancellation,
-    mut on_output: impl FnMut(Stream, &[u8]),
+    mode: OutputMode,
+    mut on_output: impl FnMut(Stream, Vec<u8>),
 ) -> Result<ExitStatus> {
     cancellation.check()?;
     let mut child = command
@@ -93,11 +141,13 @@ fn run_command(
     read_stream(
         child.stdout.take().expect("piped stdout"),
         Stream::Stdout,
+        mode,
         sender.clone(),
     );
     read_stream(
         child.stderr.take().expect("piped stderr"),
         Stream::Stderr,
+        mode,
         sender,
     );
 
@@ -106,7 +156,7 @@ fn run_command(
             cancellation.check()?;
             match receiver.recv_timeout(POLL_INTERVAL) {
                 Ok((stream, bytes)) => {
-                    on_output(stream, &bytes.context("Failed to read command output")?);
+                    on_output(stream, bytes.context("Failed to read command output")?);
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -165,10 +215,36 @@ mod tests {
 
         let mut command = Command::new("sh");
         command.args(["-c", "exec sleep 5 >&- 2>&-"]);
-        let error =
-            run_command(&mut command, &cancellation, |_, _| {}).expect_err("interrupted child");
+        let error = run_command(&mut command, &cancellation, OutputMode::Lines, |_, _| {})
+            .expect_err("interrupted child");
 
         interrupter.join().expect("request cancellation");
+        assert!(error.is::<cancellation::Cancelled>());
+    }
+
+    #[tokio::test]
+    async fn async_runner_streams_progress_without_newlines_and_cancels() {
+        let cancellation = Cancellation::new();
+        let mut stderr = Vec::new();
+        let mut command = Command::new("sh");
+        command.args(["-c", r"printf '\r12.5%%' >&2; exec sleep 5"]);
+
+        let error = tokio::time::timeout(
+            Duration::from_secs(3),
+            run_command_with_chunks(command, &cancellation, |stream, bytes| {
+                if matches!(stream, Stream::Stderr) {
+                    stderr.extend_from_slice(bytes);
+                    if stderr.ends_with(b"%") {
+                        cancellation.request();
+                    }
+                }
+            }),
+        )
+        .await
+        .expect("progress should arrive while the child is running")
+        .expect_err("interrupted child");
+
+        assert_eq!(stderr, b"\r12.5%");
         assert!(error.is::<cancellation::Cancelled>());
     }
 }
