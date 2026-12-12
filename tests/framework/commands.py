@@ -23,12 +23,13 @@ def upstream_environment() -> dict[str, str]:
     return env
 
 
-def run_upstream_result(*args: str) -> subprocess.CompletedProcess[str]:
+def run_upstream_result(*args: str, stdin: int | None = None) -> subprocess.CompletedProcess[str]:
     env = upstream_environment()
     return subprocess.run(
         [str(upstream_binary()), "--no-pager", *args],
         cwd=ROOT,
         env=env,
+        stdin=stdin,
         text=True,
         capture_output=True,
     )

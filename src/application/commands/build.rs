@@ -6,6 +6,7 @@ use crate::models::common::enums::{BuildProfile, Channel, Provider};
 use crate::models::upstream::{
     BuildInstallSource, BuildSelector, InstallPlan, InstallSource, config::AppConfig,
 };
+use crate::output;
 use crate::utils::static_paths::UpstreamPaths;
 
 #[allow(clippy::too_many_arguments)]
@@ -53,6 +54,10 @@ pub async fn run_plan(
             "Build command requires a build install plan"
         ));
     };
+
+    if !dry_run && !output::assume_yes() {
+        output::require_confirmation_terminal()?;
+    }
 
     let (tag, semver, branch) = source.selector.into_options();
     let context = CommandContext::new(paths, app_config)?;

@@ -6,6 +6,7 @@ from __future__ import annotations
 from contextlib import closing
 import os
 import sqlite3
+import subprocess
 import unittest
 
 from tests.framework.commands import run_upstream, run_upstream_json, run_upstream_result
@@ -91,19 +92,21 @@ class StateMutationTests(unittest.TestCase):
     def test_state_mutations(self) -> None:
         scenario()
 
-    def test_install_requires_confirmation_before_resolving_the_version(self) -> None:
+    def test_install_and_build_require_confirmation_before_resolving_the_version(self) -> None:
         reset_fakehome()
 
-        args = ("install", f"fixture/{PACKAGE}", "--semver", "invalid")
-        result = run_upstream_result(*args)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Confirmation required for non-interactive input", result.stderr)
-
-        for flag in ("--yes", "--dry-run"):
-            with self.subTest(flag=flag):
-                result = run_upstream_result(*args, flag)
+        for command in ("install", "build"):
+            args = (command, f"fixture/{PACKAGE}", "--semver", "invalid")
+            with self.subTest(command=command):
+                result = run_upstream_result(*args, stdin=subprocess.DEVNULL)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn("Invalid semantic version 'invalid'", result.stderr)
+                self.assertIn("Confirmation required for non-interactive input", result.stderr)
+
+            for flag in ("--yes", "--dry-run"):
+                with self.subTest(command=command, flag=flag):
+                    result = run_upstream_result(*args, flag, stdin=subprocess.DEVNULL)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("Invalid semantic version 'invalid'", result.stderr)
 
     def test_install_rejects_an_installed_package_before_resolving_the_version(self) -> None:
         reset_fakehome()
