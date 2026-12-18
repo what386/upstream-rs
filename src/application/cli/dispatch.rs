@@ -150,6 +150,7 @@ impl Cli {
 
             Commands::Upgrade {
                 names,
+                exclude,
                 cached,
                 force,
                 check,
@@ -160,6 +161,7 @@ impl Cli {
             } => {
                 commands::upgrade::run(
                     names,
+                    exclude,
                     cached,
                     force,
                     check,

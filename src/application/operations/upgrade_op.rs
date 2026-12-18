@@ -90,6 +90,7 @@ pub struct UpgradeOperation<'a> {
     paths: &'a UpstreamPaths,
     package_database: &'a mut PackageDatabase,
     concurrency_config: ConcurrencyConfig,
+    excluded_ids: BTreeSet<String>,
 }
 
 pub enum UpdateCheckStatus {
@@ -222,7 +223,19 @@ impl<'a> UpgradeOperation<'a> {
             paths,
             package_database,
             concurrency_config,
+            excluded_ids: BTreeSet::new(),
         })
+    }
+
+    pub(crate) fn exclude_packages(&mut self, names: &[String]) -> Result<()> {
+        for name in names {
+            let id = self
+                .package_database
+                .resolve_package_id(name)?
+                .ok_or_else(|| anyhow!("Excluded package '{}' is not installed", name))?;
+            self.excluded_ids.insert(id);
+        }
+        Ok(())
     }
 
     pub async fn preview_upgrade<H>(
@@ -247,7 +260,7 @@ impl<'a> UpgradeOperation<'a> {
             }
         }
 
-        let packages = match names {
+        let mut packages = match names {
             Some(names) => names
                 .iter()
                 .map(|name| {
@@ -258,6 +271,7 @@ impl<'a> UpgradeOperation<'a> {
                 .collect::<Result<Vec<_>>>()?,
             None => self.package_database.list_packages()?,
         };
+        packages.retain(|package| !self.excluded_ids.contains(&package.id));
 
         let package_width = preview_package_width(&packages);
         event_callback(UpgradePreviewEvent::Started { package_width });
@@ -508,7 +522,8 @@ impl<'a> UpgradeOperation<'a> {
     ) -> Result<Vec<UpdateCheckRow>> {
         cancellation::check()?;
         let Some(package_names) = package_names else {
-            let packages = self.package_database.list_packages()?;
+            let mut packages = self.package_database.list_packages()?;
+            packages.retain(|package| !self.excluded_ids.contains(&package.id));
             return self.check_packages(packages, checking_callback).await;
         };
 
@@ -521,10 +536,11 @@ impl<'a> UpgradeOperation<'a> {
         for (idx, name) in package_names.iter().enumerate() {
             cancellation::check()?;
             match self.package_database.get_package(name) {
-                Ok(Some(package)) => {
+                Ok(Some(package)) if !self.excluded_ids.contains(&package.id) => {
                     selected_packages.push(package);
                     selected_indices.push(idx);
                 }
+                Ok(Some(_)) => {}
                 Ok(None) => {
                     tracing::error!(package = %name, error = "not installed", "Package update check failed");
                     rows[idx] = Some(UpdateCheckRow {

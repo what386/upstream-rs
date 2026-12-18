@@ -149,6 +149,7 @@ fn render_upgrade_progress_row(
 #[allow(clippy::too_many_arguments)]
 pub async fn run(
     names: Option<Vec<String>>,
+    exclude: Vec<String>,
     cached: bool,
     force_option: bool,
     check_option: bool,
@@ -182,6 +183,7 @@ pub async fn run(
         trusted_keys,
         context.app_config.concurrency,
     )?;
+    package_upgrade.exclude_packages(&exclude)?;
 
     // Handle --check flag
     if check_option {
@@ -1101,6 +1103,7 @@ mod tests {
             .unwrap();
             let result = super::run(
                 Some(vec![package.id.clone(), "missing".into()]),
+                Vec::new(),
                 false,
                 false,
                 true,
@@ -1123,6 +1126,7 @@ mod tests {
         for (machine_readable, json) in [(false, false), (true, false), (false, true)] {
             super::run(
                 None,
+                Vec::new(),
                 false,
                 false,
                 true,

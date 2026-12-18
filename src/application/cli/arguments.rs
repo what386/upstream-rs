@@ -157,6 +157,10 @@ pub enum Commands {
         /// Installed package names to upgrade
         names: Option<Vec<String>>,
 
+        /// Skip a package during a bulk upgrade or check (repeatable)
+        #[arg(long = "exclude", value_name = "NAME", conflicts_with = "names")]
+        exclude: Vec<String>,
+
         /// Recheck only packages with cached updates (empty cache selects none)
         #[arg(long, conflicts_with = "names")]
         cached: bool,
