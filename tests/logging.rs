@@ -215,7 +215,10 @@ fn tab_completion_leaves_an_old_package_database_for_normal_startup_to_migrate()
     let connection = rusqlite::Connection::open(&path).unwrap();
     connection
         .execute_batch(
-            "ALTER TABLE package_executables DROP COLUMN position; PRAGMA user_version = 14;",
+            "ALTER TABLE packages DROP COLUMN tag_pattern;
+             ALTER TABLE packages DROP COLUMN build_profile;
+             ALTER TABLE package_executables DROP COLUMN position;
+             PRAGMA user_version = 14;",
         )
         .unwrap();
     let output = home.run(&completion, None);
@@ -230,7 +233,12 @@ fn tab_completion_leaves_an_old_package_database_for_normal_startup_to_migrate()
 
     assert_eq!(version(), 14);
 
-    assert!(home.run(&["list", "--json"], None).status.success());
+    let output = home.run(&["list", "--json"], None);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(version(), PACKAGE_DB_SCHEMA_VERSION);
     assert_eq!(home.run(&completion, None).stdout, b"fixture\n");
 }
