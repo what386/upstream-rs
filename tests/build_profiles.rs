@@ -28,9 +28,11 @@ fn tool_available(tool: &str) -> bool {
             ),
         }
     });
+
     if !available {
         eprintln!("Skipping source-build fixture: {tool} is missing from PATH");
     }
+
     available
 }
 
@@ -111,6 +113,7 @@ fn assert_dotnet_launches(fixture: &str) {
     if !tool_available("dotnet") {
         return;
     }
+
     let (artifact, _cleanup) =
         build_fixture(DotnetProfile, fixture, "friendly-dotnet", "dotnet-fixture");
 
