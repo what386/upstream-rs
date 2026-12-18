@@ -1,7 +1,7 @@
 # TODO — upstream-cli
 
 @created: 2026-01-31
-@modified: 2026-12-12
+@modified: 2026-12-18
 
 
 ## Tasks
@@ -55,4 +55,12 @@
 - [x] feat: zsync is now cancellable
       @created 2026-12-12 00:24
       @completed 2026-12-12 00:24
+
+- [x] feat: tag glob filtering for monorepos, e.g. 'cli-*'
+      @created 2026-12-18 02:22
+      @completed 2026-12-18 02:23
+
+- [x] feat: allow upstream to run '<pkg> completions <shell>' to generate completions if missing
+      @created 2026-12-18 02:22
+      @completed 2026-12-18 02:23
 
