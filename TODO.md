@@ -64,3 +64,7 @@
       @created 2026-12-18 02:22
       @completed 2026-12-18 02:23
 
+- [x] feat: support openpgp verification
+      @created 2026-12-18 02:55
+      @completed 2026-12-18 02:55
+
