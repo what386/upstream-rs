@@ -4,6 +4,7 @@
 
 Use `upstream <command> --help` for the full option list. Add `--no-pager` to
 print long output directly, or `--yes` to accept confirmation prompts automatically.
+To disable the pager for future commands, run `upstream config set output.pager=false`.
 
 ## Find and install
 

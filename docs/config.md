@@ -36,6 +36,10 @@ Use the full setting name with `config get` or `config set`. Use `true` or
 | `integration.systemd_daemon_reload` | `true`  | Refresh systemd after managed unit files change.                               |
 | `integration.shell_completions`     | `true`  | Install shell completions bundled with packages.                               |
 | `integration.generate_shell_completions` | `false` | Run the package executable to generate completions for shells without a bundled file. |
+| `output.pager`                      | `true` | Page long output in interactive terminals.                                    |
+
+Run `upstream config set output.pager=false` to disable paging by default.
+Use `--no-pager` to disable it for a single command.
 
 Smaller downloads use one connection; multiple connections require server
 support. Lower the connection and concurrency settings to reduce resource use.
@@ -60,6 +64,7 @@ also checks your system's config directory, such as
 
 The file uses TOML. Include only settings you want to change; the rest use their
 defaults. Unknown setting names cause an error.
+The [example config.toml](config.toml) contains every setting and its default value.
 
 For example, to reduce download connections and disable bundled systemd units:
 
