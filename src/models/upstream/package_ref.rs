@@ -1,4 +1,4 @@
-use crate::models::common::enums::{Channel, Filetype, Provider, TrustMode};
+use crate::models::common::enums::{BuildProfile, Channel, Filetype, Provider, TrustMode};
 use crate::models::upstream::{InstallType, Package};
 use crate::providers::pattern_matcher::PatternTable;
 use serde::{Deserialize, Serialize};
@@ -18,6 +18,8 @@ pub struct PackageReference {
     pub version_tag: Option<String>,
     pub build_branch: Option<String>,
     pub build_commit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_profile: Option<BuildProfile>,
     #[serde(default)]
     pub match_pattern: PatternTable,
     #[serde(default)]
@@ -42,6 +44,7 @@ impl PackageReference {
         package.install_type = self.install_type;
         package.build_branch = self.build_branch;
         package.build_commit = self.build_commit;
+        package.build_profile = self.build_profile;
         package.match_pattern = self.match_pattern;
         package.exclude_pattern = self.exclude_pattern;
         package
@@ -60,6 +63,7 @@ impl PackageReference {
             version_tag,
             build_branch: package.build_branch,
             build_commit: package.build_commit,
+            build_profile: package.build_profile,
             match_pattern: package.match_pattern,
             exclude_pattern: package.exclude_pattern,
             trust_mode: None,
@@ -99,6 +103,7 @@ mod tests {
             version_tag: None,
             build_branch: Some("main".to_string()),
             build_commit: Some("abcdef123456".to_string()),
+            build_profile: Some(crate::models::common::enums::BuildProfile::Rust),
             match_pattern: PatternTable::from_patterns(["x86_64"]),
             exclude_pattern: PatternTable::from_patterns(["debug"]),
             trust_mode: None,
@@ -118,6 +123,10 @@ mod tests {
         assert_eq!(package.install_type, InstallType::Build);
         assert_eq!(package.build_branch.as_deref(), Some("main"));
         assert_eq!(package.build_commit.as_deref(), Some("abcdef123456"));
+        assert_eq!(
+            package.build_profile,
+            Some(crate::models::common::enums::BuildProfile::Rust)
+        );
         assert!(package.install_path.is_none());
         assert!(package.executables.is_empty());
         assert_eq!(package.version.to_string(), "0.0.0");

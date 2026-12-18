@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS packages (
     install_type TEXT NOT NULL CHECK (install_type IN ('Release', 'Build')),
     build_branch TEXT,
     build_commit TEXT,
+    build_profile TEXT,
     is_pinned INTEGER NOT NULL CHECK (is_pinned IN (0, 1)),
     icon_path TEXT,
     install_path TEXT,

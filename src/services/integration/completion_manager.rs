@@ -545,6 +545,16 @@ fn choose_one_per_shell(mut candidates: Vec<CompletionCandidate>) -> Vec<Complet
 
 fn classify_completion_path(executable_name: &str, path: &Path) -> Option<CompletionCandidate> {
     let file_name = path.file_name()?.to_string_lossy();
+    if file_name
+        .strip_prefix('_')
+        .is_some_and(|name| name.eq_ignore_ascii_case(executable_name))
+    {
+        return Some(CompletionCandidate {
+            shell: CompletionShell::Zsh,
+            path: path.to_path_buf(),
+            priority: 0,
+        });
+    }
     let extension = path.extension()?.to_string_lossy();
     let shell = CompletionShell::from_extension(&extension)?;
     let lower_file_name = file_name.to_ascii_lowercase();
@@ -613,6 +623,13 @@ mod tests {
             CompletionShell::Zsh
         );
 
+        assert_eq!(
+            classify_completion_path("rg", Path::new("completions/_rg"))
+                .expect("extensionless zsh completion")
+                .shell,
+            CompletionShell::Zsh
+        );
+        assert!(classify_completion_path("rg", Path::new("completions/_other")).is_none());
         assert!(classify_completion_path("rg", Path::new("README.md")).is_none());
         for name in ["rg.nu", "completions.nu", "completions/rg-completions.nu"] {
             assert_eq!(
@@ -673,6 +690,11 @@ mod tests {
         )
         .expect("write fish");
         fs::write(
+            source_root.join("completions/_ripgrep"),
+            "#compdef ripgrep\n",
+        )
+        .expect("write zsh");
+        fs::write(
             source_root.join("completions/ripgrep.nu"),
             "export extern ripgrep []\n",
         )
@@ -695,9 +717,10 @@ mod tests {
                         .expect("fish installed"),
                     "complete -c rg\n"
                 ),
-                CompletionShell::Zsh => assert!(
-                    !paths.integration.zsh_completions_dir.join("_rg").exists(),
-                    "source fixture does not include a zsh completion"
+                CompletionShell::Zsh => assert_eq!(
+                    fs::read_to_string(paths.integration.zsh_completions_dir.join("_ripgrep"))
+                        .expect("zsh installed"),
+                    "#compdef ripgrep\n"
                 ),
                 CompletionShell::Nushell => assert_eq!(
                     fs::read_to_string(

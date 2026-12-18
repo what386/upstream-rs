@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use std::path::PathBuf;
 
 use crate::models::common::{
-    enums::{Channel, Filetype, Provider},
+    enums::{BuildProfile, Channel, Filetype, Provider},
     version::{Version, VersionTagTemplate},
 };
 use crate::models::provider::{Asset, Release};
@@ -64,6 +64,8 @@ pub struct Package {
     pub install_type: InstallType,
     pub build_branch: Option<String>,
     pub build_commit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_profile: Option<BuildProfile>,
 
     pub is_pinned: bool,
     #[serde(default)]
@@ -108,6 +110,7 @@ impl Package {
             install_type: InstallType::Release,
             build_branch: None,
             build_commit: None,
+            build_profile: None,
 
             is_pinned: false,
             match_pattern: PatternTable::from_cli_arg(match_pattern),

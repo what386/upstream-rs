@@ -775,7 +775,7 @@ fn build_request_for_import(package: &Package, version_tag: Option<String>) -> B
             version_tag
         },
         branch: package.build_branch.clone(),
-        requested_profile: None,
+        requested_profile: package.build_profile,
         script_action: BuildScriptAction::Install,
     }
 }

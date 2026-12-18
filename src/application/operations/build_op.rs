@@ -287,6 +287,7 @@ impl<'a> BuildOperation<'a> {
         package.install_type = InstallType::Build;
         package.build_branch = build_result.branch.clone();
         package.build_commit = build_result.commit.clone();
+        package.build_profile = input.build_profile;
         if package.build_branch.is_none() {
             package.record_release(&build_result.release);
         }

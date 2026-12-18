@@ -426,7 +426,7 @@ impl<'a> PackageUpgrader<'a> {
                             base_url: package.base_url.clone(),
                             version_tag,
                             branch,
-                            requested_profile: None,
+                            requested_profile: package.build_profile,
                             script_action: BuildScriptAction::Upgrade,
                         },
                         package.channel.clone(),

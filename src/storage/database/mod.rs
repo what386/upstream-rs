@@ -11,7 +11,7 @@ mod settings;
 pub use api::PackageDatabase;
 pub use settings::PackageSettings;
 
-pub const PACKAGE_DB_SCHEMA_VERSION: u32 = 15;
+pub const PACKAGE_DB_SCHEMA_VERSION: u32 = 16;
 pub const MIN_PACKAGE_DB_SCHEMA_VERSION: u32 = 11;
 
 const SCHEMA_SQL: &str = include_str!("schema.sql");
@@ -70,17 +70,8 @@ fn migrate_schema(conn: &Connection, mut current_version: u32) -> Result<()> {
             11 => (MIGRATION_011_TO_012, 12),
             12 => (MIGRATION_012_TO_013, 13),
             13 => (MIGRATION_013_TO_014, 14),
-            14 => {
-                // Another connection may have migrated the database while waiting for the write lock.
-                let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
-                if schema_version(&tx)? == 14 {
-                    tx.execute_batch(include_str!("migrations/014-to-015.sql"))
-                        .context("Failed to migrate executable order from schema 14 to 15")?;
-                }
-
-                tx.commit()?;
-                break;
-            }
+            14 => (include_str!("migrations/014-to-015.sql"), 15),
+            15 => (include_str!("migrations/015-to-016.sql"), 16),
             version => bail!(
                 "Unsupported package database schema version {}. Expected version {} or earlier.",
                 version,
@@ -88,12 +79,23 @@ fn migrate_schema(conn: &Connection, mut current_version: u32) -> Result<()> {
             ),
         };
 
-        conn.execute_batch(sql).with_context(|| {
+        let migrate_context = || {
             format!(
                 "Failed to migrate package database schema from version {current_version} to {next_version}"
             )
-        })?;
-        current_version = next_version;
+        };
+        if current_version >= 14 {
+            // Another connection may have migrated the database while waiting for the write lock.
+            let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+            if schema_version(&tx)? == current_version {
+                tx.execute_batch(sql).with_context(migrate_context)?;
+            }
+            current_version = schema_version(&tx)?;
+            tx.commit()?;
+        } else {
+            conn.execute_batch(sql).with_context(migrate_context)?;
+            current_version = next_version;
+        }
     }
 
     Ok(())
@@ -113,10 +115,15 @@ fn schema_version(conn: &Connection) -> Result<u32> {
 mod tests {
     use super::*;
 
-    fn schema_before_executable_order(schema: &str) -> String {
+    fn schema_v14_columns(schema: &str) -> String {
         schema
             .lines()
-            .filter(|line| line.trim() != "position INTEGER CHECK (position >= 0),")
+            .filter(|line| {
+                !matches!(
+                    line.trim(),
+                    "position INTEGER CHECK (position >= 0)," | "build_profile TEXT,"
+                )
+            })
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -125,7 +132,7 @@ mod tests {
     fn migrates_v14_without_assigning_a_primary_to_legacy_packages() {
         let conn = Connection::open_in_memory().unwrap();
         let windows_schema = SCHEMA_SQL.replace("\r\n", "\n").replace('\n', "\r\n");
-        conn.execute_batch(&schema_before_executable_order(&windows_schema))
+        conn.execute_batch(&schema_v14_columns(&windows_schema))
             .unwrap();
         conn.execute_batch(
             "PRAGMA user_version = 14;
@@ -141,6 +148,12 @@ mod tests {
         .unwrap();
         initialize(&conn).unwrap();
         assert_eq!(schema_version(&conn).unwrap(), PACKAGE_DB_SCHEMA_VERSION);
+        assert_eq!(
+            conn.query_row("SELECT build_profile FROM packages", [], |row| row
+                .get::<_, Option<String>>(0))
+                .unwrap(),
+            None
+        );
         let mut package = crate::models::upstream::Package::with_defaults(
             "github:owner/cmake".into(),
             "owner/cmake".into(),
@@ -160,7 +173,7 @@ mod tests {
     #[test]
     fn migrates_v13_provider_constraint_without_losing_relations() {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch(&schema_before_executable_order(SCHEMA_SQL).replace(", 'CratesIo'", ""))
+        conn.execute_batch(&schema_v14_columns(SCHEMA_SQL).replace(", 'CratesIo'", ""))
             .unwrap();
         conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA user_version = 13;
             INSERT INTO packages (id, repo_slug, filetype, version_major, version_minor, version_patch, version_is_prerelease, channel, provider, install_type, is_pinned, last_upgraded)
@@ -197,7 +210,7 @@ mod tests {
     #[test]
     fn migrates_v11_provider_constraint_and_preserves_package_relations() {
         let conn = Connection::open_in_memory().unwrap();
-        let legacy_schema = schema_before_executable_order(SCHEMA_SQL)
+        let legacy_schema = schema_v14_columns(SCHEMA_SQL)
             .replace(", 'AppImageHub'", "")
             .replace("    desktop_launch_options TEXT,\n", "");
 

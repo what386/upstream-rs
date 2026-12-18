@@ -520,9 +520,10 @@ fn write_package(tx: &Transaction<'_>, package: &Package) -> Result<()> {
             is_pinned,
             icon_path,
             install_path,
-            last_upgraded
+            last_upgraded,
+            build_profile
         ) VALUES (
-            ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22
+            ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23
         )
         ON CONFLICT(id) DO UPDATE SET
             repo_slug = excluded.repo_slug,
@@ -545,7 +546,8 @@ fn write_package(tx: &Transaction<'_>, package: &Package) -> Result<()> {
             is_pinned = excluded.is_pinned,
             icon_path = excluded.icon_path,
             install_path = excluded.install_path,
-            last_upgraded = excluded.last_upgraded",
+            last_upgraded = excluded.last_upgraded,
+            build_profile = excluded.build_profile",
         params![
             package.id,
             package.repo_slug,
@@ -569,6 +571,7 @@ fn write_package(tx: &Transaction<'_>, package: &Package) -> Result<()> {
             optional_path_to_db(&package.icon_path)?,
             optional_path_to_db(&package.install_path)?,
             package.last_upgraded.display_with_offset(jiff::tz::Offset::UTC).to_string(),
+            package.build_profile.as_ref().map(enum_to_db).transpose()?,
         ],
     )
     .with_context(|| format!("Failed to write package '{}'", package.id))?;
@@ -615,6 +618,7 @@ mod tests {
         package.install_type = InstallType::Build;
         package.build_branch = Some("main".to_string());
         package.build_commit = Some("abcdef".to_string());
+        package.build_profile = Some(crate::models::common::enums::BuildProfile::Rust);
         package.is_pinned = true;
         package.match_pattern = PatternTable::from_patterns(["linux", "x86_64"]);
         package.exclude_pattern = PatternTable::from_patterns(["debug", "symbols"]);
@@ -654,6 +658,7 @@ mod tests {
         assert_eq!(stored.install_type, package.install_type);
         assert_eq!(stored.build_branch, package.build_branch);
         assert_eq!(stored.build_commit, package.build_commit);
+        assert_eq!(stored.build_profile, package.build_profile);
         assert_eq!(stored.is_pinned, package.is_pinned);
         assert_eq!(
             stored.match_pattern.as_slice(),
