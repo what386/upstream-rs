@@ -45,6 +45,7 @@ impl MarkdownRenderer {
             None
         }
         .unwrap_or_else(|| markdown.to_string());
+
         if console::colors_enabled() {
             rendered
         } else {

@@ -150,6 +150,7 @@ pub fn page_table(header: &str, footer_right: &str, text: &str, verbose: bool) -
         .map(|line| measure_text_width(line.trim_end()))
         .max()
         .unwrap_or_default();
+
     page_text_with_header(
         Some(header),
         Some(TableFooter {
@@ -190,10 +191,12 @@ fn page_text_with_header(
     } else {
         text
     };
+
     let lines = page_content
         .lines()
         .map(ToString::to_string)
         .collect::<Vec<_>>();
+
     let header_rows =
         header.map_or(0, |value| value.lines().count()) + usize::from(separator_width.is_some());
 
@@ -423,6 +426,7 @@ fn footer_line(left: &str, right: Option<&str>, cols: usize) -> String {
     if right_width >= cols {
         return right;
     }
+
     let left_width = cols - right_width - 1;
     let left = truncate_width(left, left_width);
     let padding = left_width.saturating_sub(measure_text_width(&left));

@@ -201,6 +201,7 @@ mod tests {
     fn example_config_contains_all_default_settings() {
         let example = toml::from_str::<toml::Value>(include_str!("../../../docs/config.toml"))
             .expect("parse example config");
+
         let defaults = toml::Value::try_from(AppConfig::default()).expect("serialize defaults");
         assert_eq!(example, defaults);
     }

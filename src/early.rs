@@ -33,6 +33,7 @@ pub fn run() -> Result<Option<Cli>> {
     if let Some(color) = cli.color {
         output::set_color(color);
     }
+
     gates::validate(&cli.command).unwrap_or_else(|error| error.exit());
     match cli.command {
         Commands::Updates { notify: true, .. } => {
@@ -46,8 +47,10 @@ pub fn run() -> Result<Option<Cli>> {
                 let color = ConfigStorage::new(&paths.config.config_file)
                     .map(|storage| storage.get_config().output.color)
                     .unwrap_or_default();
+
                 output::set_color(color);
             }
+
             updates::run(json, false, &paths)?;
         }
         _ => return Ok(Some(cli)),

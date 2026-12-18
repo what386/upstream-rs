@@ -12,6 +12,7 @@ pub fn set_color(mode: ColorMode) {
         }
         ColorMode::Auto => return,
     };
+
     console::set_colors_enabled(enabled);
     console::set_colors_enabled_stderr(enabled);
 }

@@ -239,6 +239,7 @@ fn tab_completion_leaves_an_old_package_database_for_normal_startup_to_migrate()
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+
     assert_eq!(version(), PACKAGE_DB_SCHEMA_VERSION);
     assert_eq!(home.run(&completion, None).stdout, b"fixture\n");
 }
