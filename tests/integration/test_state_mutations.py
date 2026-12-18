@@ -8,10 +8,12 @@ import json
 import os
 import sqlite3
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from tests.framework.commands import run_upstream, run_upstream_json, run_upstream_result
+from tests.framework.commands import read_json, run_upstream, run_upstream_json, run_upstream_result
 from tests.framework.environment import FAKEHOME, ROOT, reset_fakehome
 from tests.framework.packages import package_from_list
 
@@ -93,6 +95,51 @@ def scenario() -> None:
 class StateMutationTests(unittest.TestCase):
     def test_state_mutations(self) -> None:
         scenario()
+
+    def test_exports_profile_and_restores_config_and_keys(self) -> None:
+        reset_fakehome()
+        seed_installed_package()
+        package = package_from_list(PACKAGE)
+        install_path = FAKEHOME / ".upstream" / "packages" / "binaries" / PACKAGE
+        install_path.write_bytes(b"fixture binary")
+        database_path = FAKEHOME / ".upstream" / "metadata" / "packages.db"
+        with closing(sqlite3.connect(database_path)) as database, database:
+            database.execute("UPDATE packages SET install_path = ?", (str(install_path),))
+        publisher = read_json(ROOT / "tests/fixtures/trust/signatures/valid-keys.json")[0]["key"]
+
+        with tempfile.TemporaryDirectory(prefix="upstream-exports-") as directory:
+            root = Path(directory)
+            key_file = root / "publisher.pub"
+            key_file.write_text(publisher + "\n", encoding="utf-8")
+            config_path = root / "config.toml"
+            keys_path = root / "keys.json"
+            profile_path = root / "profile.json"
+
+            run_upstream("config", "set", "download.low_threads=3")
+            run_upstream("import", "keys", str(key_file))
+            run_upstream("export", "config", str(config_path))
+            run_upstream("export", "keys", str(keys_path))
+            run_upstream("export", "profile", str(profile_path))
+
+            self.assertIn("low_threads = 3", config_path.read_text(encoding="utf-8"))
+            keys = read_json(keys_path)["minisign_public_keys"]
+            self.assertEqual([entry["key"] for entry in keys], [publisher])
+            profile = read_json(profile_path)
+            self.assertEqual(profile["config"]["download"]["low_threads"], 3)
+            self.assertEqual(profile["keys"]["minisign_public_keys"], keys)
+            reference, = profile["packages"]["packages"]
+            self.assertEqual(reference["id"], package["id"])
+            self.assertEqual(reference["filetype"], "Archive")
+
+            reset_fakehome()
+            run_upstream("import", "config", str(config_path))
+            config = run_upstream("config", "get", "download.low_threads").stdout
+            self.assertIn("download.low_threads", config)
+            self.assertIn("3", config)
+            run_upstream("import", "keys", str(keys_path))
+            restored = root / "restored-keys.json"
+            run_upstream("export", "keys", str(restored))
+            self.assertEqual(read_json(restored)["minisign_public_keys"], keys)
 
     def test_list_shows_full_details_with_verbose_or_json(self) -> None:
         reset_fakehome()

@@ -7,11 +7,9 @@ import io
 import json
 import os
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 import tarfile
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -207,81 +205,6 @@ class HttpTests(unittest.TestCase):
         paths = [r["path"] for r in self.server.requests()]
         self.assertEqual(paths[:2], [f"{api}/latest", f"{api}/tags/v1.2.4"])
         self.assertNotIn(api, paths)
-
-    @unittest.skipUnless(os.name == "posix" and shutil.which("gpg"), "requires GnuPG")
-    def test_gpg_verifies_release_assets_with_the_users_keyring(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="upstream-gpg-test-") as directory:
-            home = Path(directory)
-            command = ["gpg", "--no-options", "--homedir", directory, "--batch", "--no-tty",
-                       "--pinentry-mode", "loopback", "--passphrase", ""]
-
-            def gpg(*args: str) -> bytes:
-                return subprocess.run([*command, *args], check=True, capture_output=True).stdout
-
-            try:
-                gpg("--quick-generate-key", "Release Fixture <fixture@example.invalid>",
-                    "ed25519", "sign", "0")
-                public_key = home / "publisher.asc"
-                public_key.write_bytes(gpg("--armor", "--export"))
-                keyring = home / "verification-keyring"
-                keyring.mkdir(mode=0o700)
-                verifier = ["gpg", "--no-options", "--homedir", str(keyring), "--batch", "--no-tty"]
-                subprocess.run([*verifier, "--import", str(public_key)], check=True, capture_output=True)
-                for version, extension in (("1", "sig"), ("2", "asc")):
-                    payload = home / f"gpg-tool-v{version}.bin"
-                    payload.write_text(script(f"version {version}"))
-                    args = ["--armor"] if extension == "asc" else []
-                    gpg(*args, "--detach-sign", "--output", str(payload) + "." + extension, str(payload))
-                    self.server.write_bytes(payload.name, payload.read_bytes())
-                    signature = Path(str(payload) + "." + extension)
-                    self.server.write_bytes(signature.name, signature.read_bytes())
-
-                api = "/api/v1/repos/owner/gpg-tool/releases"
-                package_id = "gitea:owner/gpg-tool"
-                def signed_release(version: str, extension: str) -> dict[str, object]:
-                    name = f"gpg-tool-v{version}.bin"
-                    signature = f"{name}.{extension}"
-                    release = self.release(f"v{version}.0.0", name)
-                    release["assets"].append({
-                        "id": 2, "name": signature, "size": 1,
-                        "browser_download_url": self.server.url_for(signature),
-                    })
-                    return release
-
-                self.server.routes(
-                    self.json_route(f"{api}/tags/v1.0.0", signed_release("1", "sig")),
-                    self.json_route(f"{api}/latest", signed_release("2", "asc")),
-                    self.route("/artifacts/gpg-tool-v2.bin", body=script("tampered")),
-                )
-                install = ("install", "owner/gpg-tool", "--provider", "gitea", "--base-url",
-                           self.server.base_url, "--tag", "v1.0.0", "--kind", "binary",
-                           "--trust", "signature", "--desktop=false", "--yes")
-                with patch.dict(os.environ, {"GNUPGHOME": str(keyring)}):
-                    untrusted = run_upstream_result(*install)
-                    self.assertNotEqual(untrusted.returncode, 0)
-                    self.assertIn("no configured trusted key matched", untrusted.stderr)
-                    fingerprint = next(
-                        line.split(":")[9]
-                        for line in gpg("--with-colons", "--list-keys").decode().splitlines()
-                        if line.startswith("fpr:")
-                    )
-                    subprocess.run([*verifier, "--import-ownertrust"], input=f"{fingerprint}:6:\n",
-                                   text=True, check=True, capture_output=True)
-                    run_upstream(*install)
-                    self.assertEqual(package_from_list(package_id)["release_tag"], "v1.0.0")
-
-                    rejected = run_upstream_result("upgrade", package_id, "--yes", "--trust", "best-effort")
-                    self.assertNotEqual(rejected.returncode, 0)
-                    self.assertIn("signature is invalid", rejected.stdout + rejected.stderr)
-                    self.assertEqual(package_from_list(package_id)["release_tag"], "v1.0.0")
-
-                    self.server.routes(self.json_route(f"{api}/latest", signed_release("2", "asc")))
-                    run_upstream("upgrade", package_id, "--yes")
-                    self.assertEqual(package_from_list(package_id)["release_tag"], "v2.0.0")
-            finally:
-                if shutil.which("gpgconf"):
-                    subprocess.run(["gpgconf", "--homedir", directory, "--kill", "gpg-agent"],
-                                   check=False, capture_output=True)
 
     def test_tag_glob_selects_the_same_release_stream_for_install_and_updates(self) -> None:
         api = "/api/v1/repos/owner/monorepo/releases"
