@@ -77,7 +77,7 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(package_path(upgraded).read_bytes(), script("updated payload").encode())
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux desktop launchers")
-    def test_source_upgrade_preserves_the_desktop_launcher(self) -> None:
+    def test_source_upgrade_preserves_the_desktop_launcher_and_build_profile(self) -> None:
         api = "/api/v1/repos/owner/build-tool"
         for version in ("1.0.0", "2.0.0"):
             archive = io.BytesIO()
@@ -89,6 +89,9 @@ class HttpTests(unittest.TestCase):
                     "install.sh": "#!/bin/sh\nexit 77\n",
                     "upgrade.sh": "#!/bin/sh\nexit 78\n",
                 }
+                if version == "2.0.0":
+                    # Both Cargo and CMake match this release, so auto-detection would fail.
+                    files["CMakeLists.txt"] = "cmake_minimum_required(VERSION 3.10)\n"
                 for name, text in files.items():
                     data = text.encode()
                     entry = tarfile.TarInfo(f"build-tool-{version}/{name}")
@@ -106,7 +109,8 @@ class HttpTests(unittest.TestCase):
             self.route(f"{api}/archive/v2.0.0.tar.gz", file="source-2.0.0.tar.gz"),
         )
         run_upstream("build", "owner/build-tool", "--provider", "gitea", "--base-url",
-                     self.server.base_url, "--tag", "v1.0.0", "--desktop=true", "--yes")
+                     self.server.base_url, "--tag", "v1.0.0", "--build-profile", "rust",
+                     "--desktop=true", "--yes")
         launcher = FAKEHOME / ".local/share/applications/gitea_owner_build-tool.desktop"
         self.assertTrue(launcher.is_file())
 
@@ -114,6 +118,7 @@ class HttpTests(unittest.TestCase):
 
         installed = package_from_list("build-tool")
         self.assertEqual(installed["release_tag"], "v2.0.0")
+        self.assertEqual(installed["build_profile"], "rust")
         self.assertIn("Exec=", launcher.read_text(encoding="utf-8"))
 
     @unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("bash"), "requires Linux and bash")

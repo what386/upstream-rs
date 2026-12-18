@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from contextlib import closing
+import json
 import os
 import sqlite3
 import subprocess
@@ -129,6 +130,36 @@ class StateMutationTests(unittest.TestCase):
 
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(f"Package 'github:fixture/{PACKAGE}' already exists", result.stderr)
+
+    def test_bulk_upgrade_can_exclude_every_package(self) -> None:
+        reset_fakehome()
+        seed_installed_package()
+        package = package_from_list(PACKAGE)
+        package_id = package["id"]
+        cache = FAKEHOME / ".upstream/cache/updates/available.json"
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cached_update = {
+            "current": "1.0.0",
+            "latest": "2.0.0",
+            "provider": "github",
+            "channel": "Stable",
+            "checked_at": "2026-01-01T00:00:00Z",
+            "installed_state": package,
+        }
+        snapshot = {"schema_version": 1, "updates": {package_id: cached_update}}
+        cache.write_text(json.dumps(snapshot), encoding="utf-8")
+
+        self.assertEqual(
+            run_upstream_json("upgrade", "--check", "--exclude", PACKAGE, "--exclude", package_id),
+            [],
+        )
+        run_upstream("upgrade", "--dry-run", "--exclude", package_id)
+        run_upstream("upgrade", "--cached", "--check", "--exclude", PACKAGE)
+        self.assertEqual(json.loads(cache.read_text(encoding="utf-8")), snapshot)
+
+        result = run_upstream_result("upgrade", PACKAGE, "--exclude", PACKAGE)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("cannot be used with", result.stderr)
 
     def test_remove_package_preserves_user_settings(self) -> None:
         reset_fakehome()

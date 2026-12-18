@@ -62,6 +62,7 @@ upstream info ripgrep
 upstream upgrade --check
 upstream updates
 upstream upgrade --cached
+upstream upgrade --exclude ripgrep --exclude fd
 upstream upgrade ripgrep
 upstream upgrade
 upstream package pin ripgrep
@@ -74,7 +75,9 @@ You can also use a source URL or installed command name, such as `upstream remov
 
 `upgrade --check` checks for new releases. `updates` shows the last saved results.
 `upgrade --cached` upgrades packages with updates from the previous `--check`.
-Pinned packages are skipped during upgrades.
+`upgrade --exclude` excludes specific packages from the upgrade operation.
+
+Pinned packages are always skipped during upgrades.
 At the upgrade confirmation prompt, enter `c` to read release notes.
 
 Removal keeps reusable package caches and application configuration and data.
@@ -86,7 +89,8 @@ Run `upstream hooks init`, then restart your shell so it can find installed
 commands. Use `upstream hooks check` to check the setup or `upstream hooks clean`
 to remove the shell hooks. Installed packages are kept.
 
-Bundled shell completions are installed automatically. On Linux, bundled
+Bundled shell completions are installed automatically, including zsh files named
+like `_ripgrep`. On Linux, bundled
 systemd user units are also installed; enable and start them yourself with
 `systemctl --user` when wanted.
 These features can be disabled in [configuration](config.md).
