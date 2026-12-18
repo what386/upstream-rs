@@ -46,6 +46,12 @@ If Upstream cannot choose an executable automatically, select one from the
 suggested commands or press Esc to cancel. `--yes` accepts a single candidate
 but does not choose between multiple candidates.
 
+For a monorepo, use a tag glob to follow one particular project's releases.
+
+```bash
+upstream install owner/monorepo --tag-pattern 'cli-v*'
+```
+
 ## Build from source
 
 To build from source, install Git and the project's build tools, then run
