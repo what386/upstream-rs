@@ -1,6 +1,6 @@
 [package]
 name = "upstream-rs"
-version = "2.30.0"
+version = "2.31.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 readme = "README.md"
@@ -63,7 +63,7 @@ strsim = "0.11.1"
 
 # Data storage
 jiff = { version = "1", default-features = false, features = ["std", "serde"] }
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 toml = "1.2.3"
@@ -71,24 +71,24 @@ toml = "1.2.3"
 # Compression formats
 bzip2 = "0.6.1"
 flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
-sevenz-rust2 = { version = "0.27.0", default-features = false, features = [
+sevenz-rust2 = { version = "0.28.0", default-features = false, features = [
     "util",
     "bzip2",
     "ppmd",
 ] }
 tar = "0.4"
-liblzma = { version = "0.4.8", default-features = false, features = ["static"] }
-zip = { version = "9.9", default-features = false, features = [
+liblzma = { version = "0.4.9", default-features = false, features = ["static"] }
+zip = { version = "9.10", default-features = false, features = [
     "deflate-flate2-zlib-rs",
 ] }
 zstd = "0.14.5"
 
 # Checksum / signature
-minisign-verify = "0.3.0"
+minisign-verify = "0.3.2"
 p256 = { version = "0.14.0", features = ["ecdsa", "pem", "pkcs8"] }
 sha2 = "0.11"
 blake3 = "1"
-sigstore = { version = "0.15.1", default-features = false, features = [
+sigstore = { version = "0.16.0", default-features = false, features = [
     "rustls-tls",
 ] }
 
@@ -97,7 +97,7 @@ dirs = "7.0"
 glob = "0.3"
 shlex = "2.0"
 tempfile = "3.27"
-walkdir = "3.1.0"
+walkdir = "3.1.1"
 
 # Error handling
 anyhow = "1.0"
@@ -146,7 +146,7 @@ winreg = "0.56"
 [dev-dependencies]
 base64 = "0.23.1"
 # Tests also create 7z fixtures, so they enable compression support.
-sevenz-rust2 = { version = "0.27.0", default-features = false, features = [
+sevenz-rust2 = { version = "0.28.0", default-features = false, features = [
     "util",
     "compress",
     "bzip2",
