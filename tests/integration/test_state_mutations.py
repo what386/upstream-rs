@@ -9,6 +9,7 @@ import os
 import sqlite3
 import subprocess
 import unittest
+from unittest.mock import patch
 
 from tests.framework.commands import run_upstream, run_upstream_json, run_upstream_result
 from tests.framework.environment import FAKEHOME, ROOT, reset_fakehome
@@ -92,6 +93,52 @@ def scenario() -> None:
 class StateMutationTests(unittest.TestCase):
     def test_state_mutations(self) -> None:
         scenario()
+
+    def test_list_shows_full_details_with_verbose_or_json(self) -> None:
+        reset_fakehome()
+        seed_installed_package()
+        install_path = FAKEHOME / "list-only-location" / PACKAGE
+        database_path = FAKEHOME / ".upstream" / "metadata" / "packages.db"
+        with closing(sqlite3.connect(database_path)) as database, database:
+            database.execute("UPDATE packages SET install_path = ?", (str(install_path),))
+
+        compact = run_upstream("list").stdout
+        self.assertIn("Kind", compact)
+        self.assertIn("release", compact)
+        self.assertIn(f"github:fixture/{PACKAGE}", compact)
+        self.assertIn("1.0.0", compact)
+        self.assertNotIn("Install Path", compact)
+        self.assertNotIn("list-only-location", compact)
+        self.assertNotIn("Updated", compact)
+        _, compact_separator, *_ = compact.splitlines()
+        compact_footer = compact.splitlines()[-1]
+        self.assertEqual(compact_footer.strip(), "Packages (1)")
+        self.assertEqual(len(compact_footer), len(compact_separator))
+
+        verbose = run_upstream("list", "--verbose").stdout
+        self.assertIn("Install Path", verbose)
+        self.assertIn("list-only-location", verbose)
+        self.assertIn("Updated", verbose)
+        self.assertIn("Flags: D=desktop, P=pinned", verbose)
+        for table in (compact, verbose):
+            header, separator, row, *_ = table.splitlines()
+            self.assertEqual(separator, "-" * max(len(header.rstrip()), len(row.rstrip())))
+        self.assertEqual(run_upstream_json("list")[0]["install_path"], str(install_path))
+
+    def test_output_color_setting_and_flag_apply_to_redirected_output(self) -> None:
+        reset_fakehome()
+        with patch.dict(os.environ, {"CLICOLOR_FORCE": "0", "NO_COLOR": ""}):
+            self.assertNotIn("\x1b[", run_upstream("list").stdout)
+            run_upstream("config", "set", "output.color=always")
+            self.assertIn("\x1b[", run_upstream("list").stdout)
+            self.assertNotIn("\x1b[", run_upstream("list", "--color", "never").stdout)
+            self.assertNotIn("\x1b[", run_upstream("list", "--color", "auto").stdout)
+            self.assertIn("\x1b[", run_upstream_result("info", "missing").stderr)
+            self.assertNotIn("\x1b[", run_upstream_result("info", "missing", "--color", "never").stderr)
+            self.assertEqual(run_upstream_json("list", "--color", "always"), [])
+
+        with patch.dict(os.environ, {"CLICOLOR_FORCE": "1", "NO_COLOR": "1"}):
+            self.assertNotIn("\x1b[", run_upstream("list", "--color", "auto").stdout)
 
     def test_install_and_build_require_confirmation_before_resolving_the_version(self) -> None:
         reset_fakehome()

@@ -25,3 +25,4 @@ generate_shell_completions = false
 
 [output]
 pager = true
+color = "auto"

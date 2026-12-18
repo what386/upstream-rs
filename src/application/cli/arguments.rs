@@ -1,5 +1,6 @@
 use super::shared::{AssetOptions, DesktopOptions, InstallOptions, ProviderOptions, SearchOptions};
 use crate::models::common::enums::{Channel, Filetype, TrustMode};
+use crate::models::upstream::config::ColorMode;
 use crate::routines::build::BuildProfile;
 use clap::{Parser, Subcommand};
 
@@ -28,6 +29,10 @@ pub struct Cli {
     /// Disable the pager
     #[arg(long, global = true, default_value_t = false)]
     pub no_pager: bool,
+
+    /// Control color in command output
+    #[arg(long, global = true, value_enum, value_name = "MODE")]
+    pub color: Option<ColorMode>,
 
     #[command(subcommand)]
     pub command: Commands,
@@ -218,6 +223,10 @@ pub enum Commands {
     List {
         /// Filter by name or package reference (fuzzy matches included)
         filter: Option<String>,
+
+        /// Show the full table, including repository, update date, and install path
+        #[arg(short, long)]
+        verbose: bool,
 
         /// Print full package records as JSON
         #[arg(short = 'j', long, default_value_t = false)]

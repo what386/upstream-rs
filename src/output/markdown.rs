@@ -38,13 +38,18 @@ impl MarkdownRenderer {
     }
 
     pub fn render(&self, markdown: &str) -> String {
-        if !self.enabled {
-            return markdown.to_string();
+        let rendered = if self.enabled {
+            self.render_with_glow(markdown)
+                .filter(|output| !output.trim().is_empty())
+        } else {
+            None
         }
-
-        self.render_with_glow(markdown)
-            .filter(|output| !output.trim().is_empty())
-            .unwrap_or_else(|| markdown.to_string())
+        .unwrap_or_else(|| markdown.to_string());
+        if console::colors_enabled() {
+            rendered
+        } else {
+            console::strip_ansi_codes(&rendered).into_owned()
+        }
     }
 
     fn render_with_glow(&self, markdown: &str) -> Option<String> {

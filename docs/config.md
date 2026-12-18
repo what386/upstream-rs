@@ -37,9 +37,14 @@ Use the full setting name with `config get` or `config set`. Use `true` or
 | `integration.shell_completions`     | `true`  | Install shell completions bundled with packages.                               |
 | `integration.generate_shell_completions` | `false` | Run the package executable to generate completions for shells without a bundled file. |
 | `output.pager`                      | `true` | Page long output in interactive terminals.                                    |
+| `output.color`                      | `auto` | Color command output in a terminal, always, or never.                         |
 
 Run `upstream config set output.pager=false` to disable paging by default.
 Use `--no-pager` to disable it for a single command.
+Run `upstream config set output.color=never` to disable color in formatted output.
+The available values are `auto`, `always`, and `never`. Use `--color MODE` to
+override the setting for one command. In `auto` mode, terminal detection and
+the `NO_COLOR`, `CLICOLOR`, and `CLICOLOR_FORCE` environment variables apply.
 
 Smaller downloads use one connection; multiple connections require server
 support. Lower the connection and concurrency settings to reduce resource use.

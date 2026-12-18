@@ -121,20 +121,43 @@ fn no_pager() -> bool {
 }
 
 pub fn page_text(title: Option<&str>, text: &str) -> Result<()> {
-    page_text_with_header(title, None, false, false, text, 0..0)
+    page_text_with_header(title, None, false, None, text, 0..0)
 }
 
 /// Page a listing, alternating only its data lines, leaving headings and footers alone.
 pub fn page_listing(title: Option<&str>, text: &str, rows: Range<usize>) -> Result<()> {
-    page_text_with_header(title, None, false, false, text, rows)
+    page_text_with_header(title, None, false, None, text, rows)
 }
 
-pub fn page_table(header: &str, footer_right: &str, text: &str) -> Result<()> {
+#[derive(Clone, Copy)]
+struct TableFooter<'a> {
+    metadata: &'a str,
+    compact_width: Option<usize>,
+}
+
+impl TableFooter<'_> {
+    fn width(self, terminal_width: usize) -> usize {
+        self.compact_width
+            .unwrap_or(terminal_width)
+            .min(terminal_width)
+    }
+}
+
+pub fn page_table(header: &str, footer_right: &str, text: &str, verbose: bool) -> Result<()> {
+    let table_width = header
+        .lines()
+        .chain(text.lines())
+        .map(|line| measure_text_width(line.trim_end()))
+        .max()
+        .unwrap_or_default();
     page_text_with_header(
         Some(header),
-        Some(footer_right),
+        Some(TableFooter {
+            metadata: footer_right,
+            compact_width: (!verbose).then_some(table_width),
+        }),
         true,
-        true,
+        Some(table_width),
         text,
         0..usize::MAX,
     )
@@ -142,44 +165,52 @@ pub fn page_table(header: &str, footer_right: &str, text: &str) -> Result<()> {
 
 fn page_text_with_header(
     header: Option<&str>,
-    footer_right: Option<&str>,
+    footer: Option<TableFooter<'_>>,
     scroll_header_horizontally: bool,
-    add_header_separator: bool,
+    separator_width: Option<usize>,
     text: &str,
     rows: Range<usize>,
 ) -> Result<()> {
     if no_pager() {
-        print_without_pager(header, text, add_header_separator, &rows)?;
-        print_footer_metadata(footer_right);
+        print_without_pager(header, text, separator_width, &rows)?;
+        print_footer_metadata(footer);
         return Ok(());
     }
 
     let term = Term::stdout();
     if !term.is_term() {
-        print_without_pager(header, text, add_header_separator, &rows)?;
-        print_footer_metadata(footer_right);
+        print_without_pager(header, text, separator_width, &rows)?;
+        print_footer_metadata(footer);
         return Ok(());
     }
 
     let config = PagerConfig::from_term(&term);
-    let lines = text.lines().map(ToString::to_string).collect::<Vec<_>>();
+    let page_content = if separator_width.is_some() {
+        text.trim_end_matches('\n')
+    } else {
+        text
+    };
+    let lines = page_content
+        .lines()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>();
     let header_rows =
-        header.map_or(0, |value| value.lines().count()) + usize::from(add_header_separator);
+        header.map_or(0, |value| value.lines().count()) + usize::from(separator_width.is_some());
 
     let max_width = max_content_width(header, scroll_header_horizontally, &lines);
 
     if lines.len() <= config.content_rows(header_rows) && max_width <= config.cols {
-        print_without_pager(header, text, add_header_separator, &rows)?;
-        print_footer_metadata(footer_right);
+        print_without_pager(header, text, separator_width, &rows)?;
+        print_footer_metadata(footer);
         return Ok(());
     }
 
     page_lines(
         &term,
         header,
-        footer_right,
+        footer,
         scroll_header_horizontally,
-        add_header_separator,
+        separator_width,
         &lines,
         config,
         &rows,
@@ -189,7 +220,7 @@ fn page_text_with_header(
 fn print_without_pager(
     header: Option<&str>,
     text: &str,
-    add_header_separator: bool,
+    separator_width: Option<usize>,
     rows: &Range<usize>,
 ) -> Result<()> {
     if let Some(header) = header {
@@ -197,9 +228,8 @@ fn print_without_pager(
             println!("{}", style(line).cyan().bold());
         }
 
-        if add_header_separator {
-            let cols = Term::stdout().size().1 as usize;
-            println!("{}", "-".repeat(cols));
+        if let Some(width) = separator_width {
+            println!("{}", "-".repeat(width));
         }
     }
 
@@ -217,23 +247,22 @@ fn print_without_pager(
     Ok(())
 }
 
-fn print_footer_metadata(value: Option<&str>) {
-    let Some(value) = value else {
+fn print_footer_metadata(footer: Option<TableFooter<'_>>) {
+    let Some(footer) = footer else {
         return;
     };
 
-    let cols = Term::stdout().size().1 as usize;
-    let value = truncate_width(value, cols);
-    println!("{:>width$}", value, width = cols);
+    let cols = footer.width(Term::stdout().size().1 as usize);
+    println!("{}", footer_line("", Some(footer.metadata), cols));
 }
 
 #[allow(clippy::too_many_arguments)]
 fn page_lines(
     term: &Term,
     header: Option<&str>,
-    footer_right: Option<&str>,
+    footer: Option<TableFooter<'_>>,
     scroll_header_horizontally: bool,
-    add_header_separator: bool,
+    separator_width: Option<usize>,
     lines: &[String],
     config: PagerConfig,
     rows: &Range<usize>,
@@ -243,7 +272,8 @@ fn page_lines(
     let mut state = PagerState::new(
         lines.len(),
         config.content_rows(
-            header.map_or(0, |value| value.lines().count()) + usize::from(add_header_separator),
+            header.map_or(0, |value| value.lines().count())
+                + usize::from(separator_width.is_some()),
         ),
         max_width,
         config.cols,
@@ -259,9 +289,9 @@ fn page_lines(
         rendered_lines = render_view(
             term,
             header,
-            footer_right,
+            footer,
             scroll_header_horizontally,
-            add_header_separator,
+            separator_width,
             lines,
             &state,
             config.cols,
@@ -293,9 +323,9 @@ fn page_lines(
 fn render_view(
     term: &Term,
     header: Option<&str>,
-    footer_right: Option<&str>,
+    footer: Option<TableFooter<'_>>,
     scroll_header_horizontally: bool,
-    add_header_separator: bool,
+    separator_width: Option<usize>,
     lines: &[String],
     state: &PagerState,
     cols: usize,
@@ -315,8 +345,8 @@ fn render_view(
             rendered += 1;
         }
 
-        if add_header_separator {
-            term.write_line(&"-".repeat(cols))?;
+        if let Some(width) = separator_width {
+            term.write_line(&"-".repeat(width.saturating_sub(state.left).min(cols)))?;
             rendered += 1;
         }
     }
@@ -327,7 +357,10 @@ fn render_view(
         rendered += 1;
     }
 
-    let footer = footer_line(&footer_text(state), footer_right, cols);
+    let show_keys = footer.is_none_or(|footer| footer.compact_width.is_none());
+    let footer_width = footer.map_or(cols, |footer| footer.width(cols));
+    let footer_right = footer.map(|footer| footer.metadata);
+    let footer = footer_line(&footer_text(state, show_keys), footer_right, footer_width);
     term.write_str(&style(footer).dim().to_string())?;
     rendered += 1;
 
@@ -360,7 +393,7 @@ fn visible_lines<'a>(lines: &'a [String], state: &PagerState) -> &'a [String] {
     &lines[state.top..end]
 }
 
-fn footer_text(state: &PagerState) -> String {
+fn footer_text(state: &PagerState, show_keys: bool) -> String {
     let start = if state.total_lines == 0 {
         0
     } else {
@@ -372,10 +405,12 @@ fn footer_text(state: &PagerState) -> String {
         .saturating_add(state.visible_rows)
         .min(state.total_lines);
 
-    format!(
-        "-- {start}-{end}/{} -- Space/PgDn:next b/PgUp:prev hjkl/arrows:scroll g:top G:bottom q:quit",
-        state.total_lines
-    )
+    let position = format!("-- {start}-{end}/{} --", state.total_lines);
+    if show_keys {
+        format!("{position} Space/PgDn:next b/PgUp:prev hjkl/arrows:scroll g:top G:bottom q:quit")
+    } else {
+        position
+    }
 }
 
 fn footer_line(left: &str, right: Option<&str>, cols: usize) -> String {
@@ -384,9 +419,14 @@ fn footer_line(left: &str, right: Option<&str>, cols: usize) -> String {
     };
 
     let right = truncate_width(right, cols);
-    let left_width = cols.saturating_sub(right.chars().count() + 1);
+    let right_width = measure_text_width(&right);
+    if right_width >= cols {
+        return right;
+    }
+    let left_width = cols - right_width - 1;
     let left = truncate_width(left, left_width);
-    format!("{left:<left_width$} {right}")
+    let padding = left_width.saturating_sub(measure_text_width(&left));
+    format!("{left}{:padding$} {right}", "")
 }
 
 fn truncate_width(value: &str, cols: usize) -> String {
@@ -538,7 +578,8 @@ mod tests {
     fn footer_describes_visible_range() {
         let mut state = PagerState::new(12, 5, 10, 10);
         state.apply(PagerAction::NextPage);
-        assert!(footer_text(&state).starts_with("-- 6-10/12 --"));
+        assert!(footer_text(&state, true).starts_with("-- 6-10/12 --"));
+        assert_eq!(footer_text(&state, false), "-- 6-10/12 --");
     }
 
     #[test]

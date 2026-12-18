@@ -25,7 +25,7 @@ pub use status::{
 };
 pub use style::{
     action_note, divider, kv, labeled_progress_bar, list_row, meta, progress_bar, section,
-    status_marker, success, title, truncate_end, truncate_middle, warning,
+    set_color, status_marker, success, title, truncate_end, truncate_middle, warning,
 };
 pub use table::{
     SizeImpactRow, TransactionRow, TransactionTableLayout, print_disk_impact,

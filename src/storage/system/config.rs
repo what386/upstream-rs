@@ -173,7 +173,7 @@ fn set_config_permissions(config_file: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::ConfigStorage;
-    use crate::models::upstream::config::LoggingLevel;
+    use crate::models::upstream::config::{AppConfig, LoggingLevel};
     use std::path::{Path, PathBuf};
     use std::time::{SystemTime, UNIX_EPOCH};
     use std::{fs, io};
@@ -195,6 +195,14 @@ mod tests {
         }
 
         Ok(())
+    }
+
+    #[test]
+    fn example_config_contains_all_default_settings() {
+        let example = toml::from_str::<toml::Value>(include_str!("../../../docs/config.toml"))
+            .expect("parse example config");
+        let defaults = toml::Value::try_from(AppConfig::default()).expect("serialize defaults");
+        assert_eq!(example, defaults);
     }
 
     #[test]

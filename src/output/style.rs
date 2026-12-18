@@ -1,6 +1,21 @@
 use console::{StyledObject, style};
 use std::fmt;
 
+use crate::models::upstream::config::ColorMode;
+
+pub fn set_color(mode: ColorMode) {
+    let enabled = match mode {
+        ColorMode::Always => true,
+        ColorMode::Never => false,
+        ColorMode::Auto if std::env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty()) => {
+            false
+        }
+        ColorMode::Auto => return,
+    };
+    console::set_colors_enabled(enabled);
+    console::set_colors_enabled_stderr(enabled);
+}
+
 pub fn title(text: impl fmt::Display) -> StyledObject<String> {
     style(text.to_string()).cyan().bold()
 }

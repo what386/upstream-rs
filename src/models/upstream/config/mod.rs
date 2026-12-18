@@ -2,12 +2,17 @@ pub mod concurrency;
 pub mod download;
 pub mod integration;
 pub mod logging;
+pub mod output;
 
 use serde::{Deserialize, Serialize};
 
 pub use {
-    concurrency::ConcurrencyConfig, download::DownloadConfig, integration::IntegrationConfig,
-    logging::LoggingConfig, logging::LoggingLevel,
+    concurrency::ConcurrencyConfig,
+    download::DownloadConfig,
+    integration::IntegrationConfig,
+    logging::LoggingConfig,
+    logging::LoggingLevel,
+    output::{ColorMode, OutputConfig},
 };
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
@@ -17,4 +22,5 @@ pub struct AppConfig {
     pub concurrency: ConcurrencyConfig,
     pub logging: LoggingConfig,
     pub integration: IntegrationConfig,
+    pub output: OutputConfig,
 }

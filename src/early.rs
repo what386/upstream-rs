@@ -10,7 +10,8 @@ use upstream_rs::{
         },
         commands::updates,
     },
-    completion,
+    completion, output,
+    storage::system::config::ConfigStorage,
     utils::static_paths::UpstreamPaths,
 };
 
@@ -29,6 +30,9 @@ pub fn run() -> Result<Option<Cli>> {
     }
 
     let cli = Cli::parse();
+    if let Some(color) = cli.color {
+        output::set_color(color);
+    }
     gates::validate(&cli.command).unwrap_or_else(|error| error.exit());
     match cli.command {
         Commands::Updates { notify: true, .. } => {
@@ -37,7 +41,14 @@ pub fn run() -> Result<Option<Cli>> {
             }
         }
         Commands::Updates { json, .. } => {
-            updates::run(json, false, &UpstreamPaths::new()?)?;
+            let paths = UpstreamPaths::new()?;
+            if cli.color.is_none() && !json {
+                let color = ConfigStorage::new(&paths.config.config_file)
+                    .map(|storage| storage.get_config().output.color)
+                    .unwrap_or_default();
+                output::set_color(color);
+            }
+            updates::run(json, false, &paths)?;
         }
         _ => return Ok(Some(cli)),
     }

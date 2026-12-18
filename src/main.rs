@@ -150,7 +150,7 @@ fn run_startup_migrations(paths: &UpstreamPaths) -> anyhow::Result<()> {
 fn print_error(err: &anyhow::Error) {
     #[cfg(debug_assertions)]
     {
-        eprintln!("{:?}", style(err).red());
+        eprintln!("{:?}", style(err).for_stderr().red());
     }
 
     #[cfg(not(debug_assertions))]
@@ -163,6 +163,7 @@ fn print_error(err: &anyhow::Error) {
                     .collect::<Vec<_>>()
                     .join("\n")
             )
+            .for_stderr()
             .red()
         );
     }

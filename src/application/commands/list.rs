@@ -11,14 +11,14 @@ use anyhow::{Result, anyhow};
 use console::Term;
 use std::fmt::Write;
 
-pub fn run(filter: Option<String>, json: bool, paths: &UpstreamPaths) -> Result<()> {
+pub fn run(filter: Option<String>, verbose: bool, json: bool, paths: &UpstreamPaths) -> Result<()> {
     let package_database = PackageDatabase::open(&paths.metadata.packages_database_file)?;
 
     if json {
         return print_list_json(&package_database, filter.as_deref());
     }
 
-    display_package_list(&package_database, filter.as_deref())
+    display_package_list(&package_database, filter.as_deref(), verbose)
 }
 
 fn print_list_json(storage: &PackageDatabase, filter: Option<&str>) -> Result<()> {
@@ -29,7 +29,11 @@ fn print_list_json(storage: &PackageDatabase, filter: Option<&str>) -> Result<()
     Ok(())
 }
 
-fn display_package_list(storage: &PackageDatabase, filter: Option<&str>) -> Result<()> {
+fn display_package_list(
+    storage: &PackageDatabase,
+    filter: Option<&str>,
+    verbose: bool,
+) -> Result<()> {
     let packages = storage.list_packages()?;
     let packages = filter_packages_by_name(packages, filter)?;
 
@@ -45,17 +49,21 @@ fn display_package_list(storage: &PackageDatabase, filter: Option<&str>) -> Resu
         return Ok(());
     }
 
-    let title = match filter {
-        Some(filter) => format!(
-            "Packages matching '{}' ({})  Flags: D=desktop, P=pinned",
-            filter,
-            packages.len()
-        ),
-        None => format!("Packages ({})  Flags: D=desktop, P=pinned", packages.len()),
+    let title = if verbose {
+        match filter {
+            Some(filter) => format!(
+                "Packages matching '{}' ({})  Flags: D=desktop, P=pinned",
+                filter,
+                packages.len()
+            ),
+            None => format!("Packages ({})  Flags: D=desktop, P=pinned", packages.len()),
+        }
+    } else {
+        format!("Packages ({})", packages.len())
     };
 
-    let (table_header, table_body) = format_package_table(&packages);
-    pager::page_table(&table_header, &title, &table_body)?;
+    let (table_header, table_body) = format_package_table(&packages, verbose);
+    pager::page_table(&table_header, &title, &table_body, verbose)?;
 
     Ok(())
 }
@@ -262,24 +270,29 @@ impl ColumnWidths {
     }
 }
 
-fn format_package_table(packages: &[Package]) -> (String, String) {
+fn format_package_table(packages: &[Package], verbose: bool) -> (String, String) {
     let terminal_cols = Term::stdout().size().1 as usize;
     let term_width = terminal_cols.max(80);
     let widths = ColumnWidths::from_packages(packages, term_width);
     let mut header = String::new();
     let mut body = String::new();
 
-    write_table_header(&mut header, &widths);
+    write_table_header(&mut header, &widths, verbose);
 
     for package in packages {
-        write_package_row(&mut body, package, &widths);
+        write_package_row(&mut body, package, &widths, verbose);
     }
 
     body.push('\n');
     (header, body)
 }
 
-fn write_table_header(out: &mut String, widths: &ColumnWidths) {
+fn write_table_header(out: &mut String, widths: &ColumnWidths, verbose: bool) {
+    if !verbose {
+        write_compact_row(out, widths, "ID", "Commands", "Kind", "Ref", "Flags");
+        return;
+    }
+
     writeln!(
         out,
         "{:<id$} {:<commands$} {:<repo$} {:<kind$} {:<reference$} {:<chan$} {:<prov$} {:<flags$} {:<updated$} {:<path$}",
@@ -307,9 +320,27 @@ fn write_table_header(out: &mut String, widths: &ColumnWidths) {
     .expect("write table header");
 }
 
-fn write_package_row(out: &mut String, package: &Package, widths: &ColumnWidths) {
-    let install_path = format_path(package.install_path.as_ref(), "-");
+fn write_compact_row(
+    out: &mut String,
+    widths: &ColumnWidths,
+    id: &str,
+    commands: &str,
+    kind: &str,
+    reference: &str,
+    flags: &str,
+) {
+    writeln!(
+        out,
+        "{id:<id_width$} {commands:<commands_width$} {kind:<kind_width$} {reference:<ref_width$} {flags}",
+        id_width = widths.id,
+        commands_width = widths.commands,
+        kind_width = widths.kind,
+        ref_width = widths.reference,
+    )
+    .expect("write compact table row");
+}
 
+fn write_package_row(out: &mut String, package: &Package, widths: &ColumnWidths, verbose: bool) {
     let desktop_indicator = if package.icon_path.is_some() {
         "D"
     } else {
@@ -318,17 +349,33 @@ fn write_package_row(out: &mut String, package: &Package, widths: &ColumnWidths)
 
     let pin_indicator = if package.is_pinned { "P" } else { "-" };
     let flags = format!("{desktop_indicator}{pin_indicator}");
-    let last_updated = package.last_upgraded.strftime("%Y-%m-%d").to_string();
-    let package_ref = package_ref_label(package);
+    let id = output::truncate_end(&package.id, widths.id);
+    let commands = output::truncate_end(&package_commands(package), widths.commands);
+    let reference = output::truncate_end(&package_ref_label(package), widths.reference);
 
+    if !verbose {
+        write_compact_row(
+            out,
+            widths,
+            &id,
+            &commands,
+            package_kind_label(package),
+            &reference,
+            &flags,
+        );
+        return;
+    }
+
+    let install_path = format_path(package.install_path.as_ref(), "-");
+    let last_updated = package.last_upgraded.strftime("%Y-%m-%d").to_string();
     writeln!(
         out,
         "{:<id$} {:<commands$} {:<repo$} {:<kind$} {:<reference$} {:<chan$} {:<prov$} {:<flags$} {:<updated$} {:<path$}",
-        output::truncate_end(&package.id, widths.id),
-        output::truncate_end(&package_commands(package), widths.commands),
+        id,
+        commands,
         output::truncate_end(&package.repo_slug, widths.repo),
         package_kind_label(package),
-        output::truncate_end(&package_ref, widths.reference),
+        reference,
         output::truncate_end(&package.channel.to_string(), widths.channel),
         output::truncate_end(&package.provider.to_string(), widths.provider),
         flags,
