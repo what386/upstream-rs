@@ -8,8 +8,7 @@ use crate::{
     utils::{name_match, static_paths::UpstreamPaths},
 };
 use anyhow::{Result, anyhow};
-use console::Term;
-use std::fmt::Write;
+use console::{Alignment, Term, measure_text_width, pad_str, truncate_str};
 
 pub fn run(filter: Option<String>, verbose: bool, json: bool, paths: &UpstreamPaths) -> Result<()> {
     let package_database = PackageDatabase::open(&paths.metadata.packages_database_file)?;
@@ -62,8 +61,9 @@ fn display_package_list(
         format!("Packages ({})", packages.len())
     };
 
-    let (table_header, table_body) = format_package_table(&packages, verbose);
-    pager::page_table(&table_header, &title, &table_body, verbose)?;
+    let term_width = (Term::stdout().size().1 as usize).max(80);
+    let (header, body, column_starts) = format_package_table(&packages, verbose, term_width);
+    pager::page_table(&header, &title, &body, verbose, &column_starts)?;
 
     Ok(())
 }
@@ -189,19 +189,19 @@ impl ColumnWidths {
     fn from_packages(packages: &[Package], term_width: usize) -> Self {
         let max_id = packages
             .iter()
-            .map(|p| p.id.chars().count())
+            .map(|p| measure_text_width(&p.id))
             .max()
             .unwrap_or(4);
 
         let max_commands = packages
             .iter()
-            .map(|package| package_commands(package).chars().count())
+            .map(|package| measure_text_width(&package_commands(package)))
             .max()
             .unwrap_or(8);
 
         let max_repo = packages
             .iter()
-            .map(|p| p.repo_slug.chars().count())
+            .map(|p| measure_text_width(&p.repo_slug))
             .max()
             .unwrap_or(4);
 
@@ -213,7 +213,7 @@ impl ColumnWidths {
 
         let max_ref = packages
             .iter()
-            .map(|p| package_ref_label(p).chars().count())
+            .map(|p| measure_text_width(&package_ref_label(p)))
             .max()
             .unwrap_or("Ref".len());
 
@@ -270,136 +270,126 @@ impl ColumnWidths {
     }
 }
 
-fn format_package_table(packages: &[Package], verbose: bool) -> (String, String) {
-    let terminal_cols = Term::stdout().size().1 as usize;
-    let term_width = terminal_cols.max(80);
+fn format_package_table(
+    packages: &[Package],
+    verbose: bool,
+    term_width: usize,
+) -> (String, String, Vec<usize>) {
     let widths = ColumnWidths::from_packages(packages, term_width);
+    let compact = [
+        ("ID", widths.id),
+        ("Commands", widths.commands),
+        ("Kind", widths.kind),
+        ("Ref", widths.reference),
+        ("Flags", 0),
+    ];
+    let detailed = [
+        ("ID", widths.id),
+        ("Commands", widths.commands),
+        ("Repo", widths.repo),
+        ("Kind", widths.kind),
+        ("Ref", widths.reference),
+        ("Channel", widths.channel),
+        ("Provider", widths.provider),
+        ("Flags", widths.flags),
+        ("Updated", widths.updated),
+        ("Install Path", widths.path),
+    ];
+    let columns: &[(&str, usize)] = if verbose { &detailed } else { &compact };
+    let column_starts = columns
+        .iter()
+        .scan(0, |start, &(_, width)| {
+            let offset = *start;
+            *start += width + 1;
+            Some(offset)
+        })
+        .collect();
+
     let mut header = String::new();
+    write_table_row(
+        &mut header,
+        columns,
+        columns.iter().map(|&(heading, _)| heading),
+    );
+
     let mut body = String::new();
-
-    write_table_header(&mut header, &widths, verbose);
-
     for package in packages {
-        write_package_row(&mut body, package, &widths, verbose);
+        write_package_row(&mut body, package, columns, verbose);
     }
 
     body.push('\n');
-    (header, body)
+    (header, body, column_starts)
 }
 
-fn write_table_header(out: &mut String, widths: &ColumnWidths, verbose: bool) {
-    if !verbose {
-        write_compact_row(out, widths, "ID", "Commands", "Kind", "Ref", "Flags");
-        return;
-    }
-
-    writeln!(
-        out,
-        "{:<id$} {:<commands$} {:<repo$} {:<kind$} {:<reference$} {:<chan$} {:<prov$} {:<flags$} {:<updated$} {:<path$}",
-        "ID",
-        "Commands",
-        "Repo",
-        "Kind",
-        "Ref",
-        "Channel",
-        "Provider",
-        "Flags",
-        "Updated",
-        "Install Path",
-        id = widths.id,
-        commands = widths.commands,
-        repo = widths.repo,
-        kind = widths.kind,
-        reference = widths.reference,
-        chan = widths.channel,
-        prov = widths.provider,
-        flags = widths.flags,
-        updated = widths.updated,
-        path = widths.path
-    )
-    .expect("write table header");
-}
-
-fn write_compact_row(
+fn write_table_row<'a>(
     out: &mut String,
-    widths: &ColumnWidths,
-    id: &str,
-    commands: &str,
-    kind: &str,
-    reference: &str,
-    flags: &str,
+    columns: &[(&str, usize)],
+    cells: impl IntoIterator<Item = &'a str>,
 ) {
-    writeln!(
-        out,
-        "{id:<id_width$} {commands:<commands_width$} {kind:<kind_width$} {reference:<ref_width$} {flags}",
-        id_width = widths.id,
-        commands_width = widths.commands,
-        kind_width = widths.kind,
-        ref_width = widths.reference,
-    )
-    .expect("write compact table row");
+    for (index, (cell, &(_, width))) in cells.into_iter().zip(columns).enumerate() {
+        if index > 0 {
+            out.push(' ');
+        }
+        if index + 1 == columns.len() {
+            // The last cell can extend beyond its assigned width.
+            out.push_str(&pad_str(cell, width, Alignment::Left, None));
+        } else {
+            let cell = truncate_str(cell, width, "...");
+            out.push_str(&pad_str(&cell, width, Alignment::Left, None));
+        }
+    }
+    out.push('\n');
 }
 
-fn write_package_row(out: &mut String, package: &Package, widths: &ColumnWidths, verbose: bool) {
+fn write_package_row(
+    out: &mut String,
+    package: &Package,
+    columns: &[(&str, usize)],
+    verbose: bool,
+) {
     let desktop_indicator = if package.icon_path.is_some() {
         "D"
     } else {
         "-"
     };
-
     let pin_indicator = if package.is_pinned { "P" } else { "-" };
     let flags = format!("{desktop_indicator}{pin_indicator}");
-    let id = output::truncate_end(&package.id, widths.id);
-    let commands = output::truncate_end(&package_commands(package), widths.commands);
-    let reference = output::truncate_end(&package_ref_label(package), widths.reference);
+    let commands = package_commands(package);
+    let kind = package_kind_label(package);
+    let reference = package_ref_label(package);
 
-    if !verbose {
-        write_compact_row(
+    if verbose {
+        write_table_row(
             out,
-            widths,
-            &id,
-            &commands,
-            package_kind_label(package),
-            &reference,
-            &flags,
+            columns,
+            [
+                package.id.as_str(),
+                &commands,
+                &package.repo_slug,
+                kind,
+                &reference,
+                &package.channel.to_string(),
+                &package.provider.to_string(),
+                &flags,
+                &package.last_upgraded.strftime("%Y-%m-%d").to_string(),
+                &format_path(package.install_path.as_ref(), "-"),
+            ],
         );
-        return;
+    } else {
+        write_table_row(
+            out,
+            columns,
+            [package.id.as_str(), &commands, kind, &reference, &flags],
+        );
     }
-
-    let install_path = format_path(package.install_path.as_ref(), "-");
-    let last_updated = package.last_upgraded.strftime("%Y-%m-%d").to_string();
-    writeln!(
-        out,
-        "{:<id$} {:<commands$} {:<repo$} {:<kind$} {:<reference$} {:<chan$} {:<prov$} {:<flags$} {:<updated$} {:<path$}",
-        id,
-        commands,
-        output::truncate_end(&package.repo_slug, widths.repo),
-        package_kind_label(package),
-        reference,
-        output::truncate_end(&package.channel.to_string(), widths.channel),
-        output::truncate_end(&package.provider.to_string(), widths.provider),
-        flags,
-        last_updated,
-        install_path,
-        id = widths.id,
-        commands = widths.commands,
-        repo = widths.repo,
-        kind = widths.kind,
-        reference = widths.reference,
-        chan = widths.channel,
-        prov = widths.provider,
-        flags = widths.flags,
-        updated = widths.updated,
-        path = widths.path
-    )
-    .expect("write package row");
 }
 
 #[cfg(test)]
 mod tests {
-    use super::filter_packages_by_name;
+    use super::{filter_packages_by_name, format_package_table};
     use crate::models::common::enums::{Channel, Filetype, Provider};
     use crate::models::upstream::{Package, PackageExecutable};
+    use console::measure_text_width;
     use std::path::PathBuf;
 
     fn package(name: &str) -> Package {
@@ -413,6 +403,25 @@ mod tests {
             Provider::Github,
             None,
         )
+    }
+
+    #[test]
+    fn table_column_starts_match_headings_and_rows_with_wide_text() {
+        let mut package = package("世界");
+        package.executables.push(PackageExecutable {
+            path: PathBuf::from("/packages/tool/bin/tool"),
+            name: "tool".to_string(),
+        });
+
+        for verbose in [false, true] {
+            let (header, body, starts) =
+                format_package_table(std::slice::from_ref(&package), verbose, 80);
+            let command_offset = starts[1];
+            assert_eq!(header.find("Commands"), Some(command_offset));
+            let command_byte = body.find("tool").expect("command cell");
+            assert_eq!(measure_text_width(&body[..command_byte]), command_offset);
+            assert_eq!(starts.len(), if verbose { 10 } else { 5 });
+        }
     }
 
     #[test]

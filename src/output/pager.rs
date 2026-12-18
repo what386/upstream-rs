@@ -54,28 +54,31 @@ struct PagerState {
     left: usize,
     total_lines: usize,
     visible_rows: usize,
-    max_width: usize,
-    visible_cols: usize,
+    last_left: usize,
+    horizontal_stops: Vec<usize>,
 }
 
 impl PagerState {
-    fn new(total_lines: usize, visible_rows: usize, max_width: usize, visible_cols: usize) -> Self {
+    fn new(
+        total_lines: usize,
+        visible_rows: usize,
+        max_width: usize,
+        visible_cols: usize,
+        column_starts: &[usize],
+    ) -> Self {
+        let last_left = max_width.saturating_sub(visible_cols);
         Self {
             top: 0,
             left: 0,
             total_lines,
             visible_rows: visible_rows.max(MIN_VISIBLE_ROWS),
-            max_width,
-            visible_cols,
+            last_left,
+            horizontal_stops: table_scroll_stops(column_starts, last_left, visible_cols),
         }
     }
 
     fn last_top(&self) -> usize {
         self.total_lines.saturating_sub(self.visible_rows)
-    }
-
-    fn last_left(&self) -> usize {
-        self.max_width.saturating_sub(self.visible_cols)
     }
 
     fn apply(&mut self, action: PagerAction) {
@@ -87,10 +90,23 @@ impl PagerState {
                 self.top = self.top.saturating_sub(1);
             }
             PagerAction::NextColumn => {
-                self.left = (self.left + 1).min(self.last_left());
+                let next = self
+                    .horizontal_stops
+                    .partition_point(|&stop| stop <= self.left);
+                self.left = self
+                    .horizontal_stops
+                    .get(next)
+                    .copied()
+                    .unwrap_or_else(|| (self.left + 1).min(self.last_left));
             }
             PagerAction::PreviousColumn => {
-                self.left = self.left.saturating_sub(1);
+                let next = self
+                    .horizontal_stops
+                    .partition_point(|&stop| stop < self.left);
+                self.left = self.horizontal_stops[..next]
+                    .last()
+                    .copied()
+                    .unwrap_or_else(|| self.left.saturating_sub(1));
             }
             PagerAction::NextPage => {
                 self.top = self
@@ -112,6 +128,33 @@ impl PagerState {
     }
 }
 
+fn table_scroll_stops(
+    column_starts: &[usize],
+    last_left: usize,
+    visible_cols: usize,
+) -> Vec<usize> {
+    if column_starts.is_empty() {
+        return Vec::new();
+    }
+
+    let mut stops = vec![0];
+    let mut previous = 0;
+    let step = visible_cols.saturating_sub(1).max(1);
+    for start in column_starts.iter().copied().chain([last_left]) {
+        let target = start.min(last_left);
+        // Keep oversized cells readable by overlapping their intermediate windows.
+        while target.saturating_sub(previous) > visible_cols.max(1) {
+            previous += step;
+            stops.push(previous);
+        }
+        if target > previous {
+            stops.push(target);
+            previous = target;
+        }
+    }
+    stops
+}
+
 pub fn set_no_pager(value: bool) {
     NO_PAGER.store(value, Ordering::Relaxed);
 }
@@ -121,12 +164,12 @@ fn no_pager() -> bool {
 }
 
 pub fn page_text(title: Option<&str>, text: &str) -> Result<()> {
-    page_text_with_header(title, None, false, None, text, 0..0)
+    page_text_with_header(title, None, text, 0..0)
 }
 
 /// Page a listing, alternating only its data lines, leaving headings and footers alone.
 pub fn page_listing(title: Option<&str>, text: &str, rows: Range<usize>) -> Result<()> {
-    page_text_with_header(title, None, false, None, text, rows)
+    page_text_with_header(title, None, text, rows)
 }
 
 #[derive(Clone, Copy)]
@@ -143,7 +186,21 @@ impl TableFooter<'_> {
     }
 }
 
-pub fn page_table(header: &str, footer_right: &str, text: &str, verbose: bool) -> Result<()> {
+#[derive(Clone, Copy)]
+struct TableLayout<'a> {
+    footer: TableFooter<'a>,
+    width: usize,
+    column_starts: &'a [usize],
+}
+
+/// Page a table whose column starts are sorted offsets in terminal cells.
+pub fn page_table(
+    header: &str,
+    footer_right: &str,
+    text: &str,
+    verbose: bool,
+    column_starts: &[usize],
+) -> Result<()> {
     let table_width = header
         .lines()
         .chain(text.lines())
@@ -153,12 +210,14 @@ pub fn page_table(header: &str, footer_right: &str, text: &str, verbose: bool) -
 
     page_text_with_header(
         Some(header),
-        Some(TableFooter {
-            metadata: footer_right,
-            compact_width: (!verbose).then_some(table_width),
+        Some(TableLayout {
+            footer: TableFooter {
+                metadata: footer_right,
+                compact_width: (!verbose).then_some(table_width),
+            },
+            width: table_width,
+            column_starts,
         }),
-        true,
-        Some(table_width),
         text,
         0..usize::MAX,
     )
@@ -166,12 +225,12 @@ pub fn page_table(header: &str, footer_right: &str, text: &str, verbose: bool) -
 
 fn page_text_with_header(
     header: Option<&str>,
-    footer: Option<TableFooter<'_>>,
-    scroll_header_horizontally: bool,
-    separator_width: Option<usize>,
+    table: Option<TableLayout<'_>>,
     text: &str,
     rows: Range<usize>,
 ) -> Result<()> {
+    let footer = table.map(|table| table.footer);
+    let separator_width = table.map(|table| table.width);
     if no_pager() {
         print_without_pager(header, text, separator_width, &rows)?;
         print_footer_metadata(footer);
@@ -200,9 +259,10 @@ fn page_text_with_header(
     let header_rows =
         header.map_or(0, |value| value.lines().count()) + usize::from(separator_width.is_some());
 
-    let max_width = max_content_width(header, scroll_header_horizontally, &lines);
+    let max_width = max_content_width(header, table.is_some(), &lines);
+    let visible_rows = config.content_rows(header_rows);
 
-    if lines.len() <= config.content_rows(header_rows) && max_width <= config.cols {
+    if lines.len() <= visible_rows && max_width <= config.cols {
         print_without_pager(header, text, separator_width, &rows)?;
         print_footer_metadata(footer);
         return Ok(());
@@ -211,11 +271,16 @@ fn page_text_with_header(
     page_lines(
         &term,
         header,
-        footer,
-        scroll_header_horizontally,
-        separator_width,
+        table,
         &lines,
-        config,
+        PagerState::new(
+            lines.len(),
+            visible_rows,
+            max_width,
+            config.cols,
+            table.map_or(&[], |table| table.column_starts),
+        ),
+        config.cols,
         &rows,
     )
 }
@@ -259,29 +324,15 @@ fn print_footer_metadata(footer: Option<TableFooter<'_>>) {
     println!("{}", footer_line("", Some(footer.metadata), cols));
 }
 
-#[allow(clippy::too_many_arguments)]
 fn page_lines(
     term: &Term,
     header: Option<&str>,
-    footer: Option<TableFooter<'_>>,
-    scroll_header_horizontally: bool,
-    separator_width: Option<usize>,
+    table: Option<TableLayout<'_>>,
     lines: &[String],
-    config: PagerConfig,
+    mut state: PagerState,
+    cols: usize,
     rows: &Range<usize>,
 ) -> Result<()> {
-    let max_width = max_content_width(header, scroll_header_horizontally, lines);
-
-    let mut state = PagerState::new(
-        lines.len(),
-        config.content_rows(
-            header.map_or(0, |value| value.lines().count())
-                + usize::from(separator_width.is_some()),
-        ),
-        max_width,
-        config.cols,
-    );
-
     let mut rendered_lines = 0;
 
     loop {
@@ -289,17 +340,7 @@ fn page_lines(
             clear_rendered_view(term, rendered_lines)?;
         }
 
-        rendered_lines = render_view(
-            term,
-            header,
-            footer,
-            scroll_header_horizontally,
-            separator_width,
-            lines,
-            &state,
-            config.cols,
-            rows,
-        )?;
+        rendered_lines = render_view(term, header, table, lines, &state, cols, rows)?;
 
         let action = action_for_key(term.read_key_raw()?);
         if action == PagerAction::Quit {
@@ -322,13 +363,10 @@ fn page_lines(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn render_view(
     term: &Term,
     header: Option<&str>,
-    footer: Option<TableFooter<'_>>,
-    scroll_header_horizontally: bool,
-    separator_width: Option<usize>,
+    table: Option<TableLayout<'_>>,
     lines: &[String],
     state: &PagerState,
     cols: usize,
@@ -338,7 +376,7 @@ fn render_view(
 
     if let Some(header) = header {
         for line in header.lines() {
-            let line = if scroll_header_horizontally {
+            let line = if table.is_some() {
                 horizontal_window(line, state.left, cols)
             } else {
                 truncate_width(line, cols)
@@ -348,8 +386,8 @@ fn render_view(
             rendered += 1;
         }
 
-        if let Some(width) = separator_width {
-            term.write_line(&"-".repeat(width.saturating_sub(state.left).min(cols)))?;
+        if let Some(table) = table {
+            term.write_line(&"-".repeat(table.width.saturating_sub(state.left).min(cols)))?;
             rendered += 1;
         }
     }
@@ -360,6 +398,7 @@ fn render_view(
         rendered += 1;
     }
 
+    let footer = table.map(|table| table.footer);
     let show_keys = footer.is_none_or(|footer| footer.compact_width.is_none());
     let footer_width = footer.map_or(cols, |footer| footer.width(cols));
     let footer_right = footer.map(|footer| footer.metadata);
@@ -521,7 +560,7 @@ mod tests {
 
     #[test]
     fn next_and_previous_page_clamp_to_bounds() {
-        let mut state = PagerState::new(10, 3, 10, 10);
+        let mut state = PagerState::new(10, 3, 10, 10, &[]);
         state.apply(PagerAction::NextPage);
         assert_eq!(state.top, 3);
         state.apply(PagerAction::NextPage);
@@ -538,7 +577,7 @@ mod tests {
 
     #[test]
     fn line_navigation_clamps_to_bounds() {
-        let mut state = PagerState::new(4, 2, 10, 10);
+        let mut state = PagerState::new(4, 2, 10, 10, &[]);
         state.apply(PagerAction::PreviousLine);
         assert_eq!(state.top, 0);
         state.apply(PagerAction::NextLine);
@@ -549,7 +588,7 @@ mod tests {
 
     #[test]
     fn horizontal_navigation_clamps_to_bounds() {
-        let mut state = PagerState::new(1, 2, 12, 5);
+        let mut state = PagerState::new(1, 2, 12, 5, &[]);
         state.apply(PagerAction::PreviousColumn);
         assert_eq!(state.left, 0);
         for _ in 0..20 {
@@ -562,8 +601,34 @@ mod tests {
     }
 
     #[test]
+    fn table_navigation_moves_between_columns_and_clamps_to_the_right_edge() {
+        let mut state = PagerState::new(1, 2, 38, 20, &[0, 6, 15, 29]);
+        for offset in [6, 15, 18, 18] {
+            state.apply(PagerAction::NextColumn);
+            assert_eq!(state.left, offset);
+        }
+        for offset in [15, 6, 0, 0] {
+            state.apply(PagerAction::PreviousColumn);
+            assert_eq!(state.left, offset);
+        }
+    }
+
+    #[test]
+    fn table_navigation_keeps_the_middle_of_wide_cells_reachable() {
+        let mut state = PagerState::new(1, 2, 36, 10, &[0, 25]);
+        for offset in [9, 18, 25, 26] {
+            state.apply(PagerAction::NextColumn);
+            assert_eq!(state.left, offset);
+        }
+        for offset in [25, 18, 9, 0] {
+            state.apply(PagerAction::PreviousColumn);
+            assert_eq!(state.left, offset);
+        }
+    }
+
+    #[test]
     fn top_and_bottom_jump_to_expected_offsets() {
-        let mut state = PagerState::new(10, 4, 10, 10);
+        let mut state = PagerState::new(10, 4, 10, 10, &[]);
         state.apply(PagerAction::Bottom);
         assert_eq!(state.top, 6);
         state.apply(PagerAction::Top);
@@ -573,14 +638,14 @@ mod tests {
     #[test]
     fn visible_lines_returns_current_window() {
         let lines = lines(5);
-        let mut state = PagerState::new(lines.len(), 2, 10, 10);
+        let mut state = PagerState::new(lines.len(), 2, 10, 10, &[]);
         state.apply(PagerAction::NextPage);
         assert_eq!(visible_lines(&lines, &state), &lines[2..4]);
     }
 
     #[test]
     fn footer_describes_visible_range() {
-        let mut state = PagerState::new(12, 5, 10, 10);
+        let mut state = PagerState::new(12, 5, 10, 10, &[]);
         state.apply(PagerAction::NextPage);
         assert!(footer_text(&state, true).starts_with("-- 6-10/12 --"));
         assert_eq!(footer_text(&state, false), "-- 6-10/12 --");
