@@ -60,6 +60,7 @@ impl Cli {
             },
             Commands::Install {
                 repo_slug,
+                tag_pattern,
                 install_options:
                     InstallOptions {
                         tag,
@@ -82,6 +83,7 @@ impl Cli {
                     kind.unwrap_or(Filetype::Auto),
                     tag,
                     semver,
+                    tag_pattern,
                     provider,
                     base_url,
                     channel.unwrap_or(Channel::Stable),
@@ -260,6 +262,7 @@ impl Cli {
             }
             Commands::Find {
                 query_words,
+                tag_pattern,
                 provider_options: ProviderOptions { provider, base_url },
                 search_options:
                     SearchOptions {
@@ -297,6 +300,7 @@ impl Cli {
                     include_archived,
                     kind,
                     channel,
+                    tag_pattern,
                     match_pattern,
                     exclude_pattern,
                     desktop,

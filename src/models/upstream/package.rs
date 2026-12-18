@@ -66,6 +66,8 @@ pub struct Package {
     pub build_commit: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build_profile: Option<BuildProfile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag_pattern: Option<String>,
 
     pub is_pinned: bool,
     #[serde(default)]
@@ -111,6 +113,7 @@ impl Package {
             build_branch: None,
             build_commit: None,
             build_profile: None,
+            tag_pattern: None,
 
             is_pinned: false,
             match_pattern: PatternTable::from_cli_arg(match_pattern),

@@ -20,6 +20,7 @@ pub struct ReleaseInstallSource {
     pub base_url: Option<String>,
     pub channel: Channel,
     pub selector: ReleaseSelector,
+    pub tag_pattern: Option<String>,
     pub match_pattern: Option<String>,
     pub exclude_pattern: Option<String>,
     pub trust_mode: TrustMode,

@@ -32,7 +32,8 @@ pub const PACKAGE_COLUMNS: &str = "
     icon_path,
     install_path,
     last_upgraded,
-    build_profile";
+    build_profile,
+    tag_pattern";
 
 pub(super) fn row_to_package(row: &Row<'_>) -> rusqlite::Result<Package> {
     let version_major: u32 = row.get(3)?;
@@ -106,6 +107,7 @@ pub(super) fn row_to_package(row: &Row<'_>) -> rusqlite::Result<Package> {
             .get::<_, Option<String>>(22)?
             .map(|value| enum_from_db_value(value, 22))
             .transpose()?,
+        tag_pattern: row.get(23)?,
         is_pinned: db_bool(row.get(18)?),
         match_pattern: PatternTable::empty(),
         exclude_pattern: PatternTable::empty(),

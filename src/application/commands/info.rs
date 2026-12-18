@@ -191,6 +191,9 @@ fn format_package_details(package: &Package) -> String {
         "Pinned",
         if package.is_pinned { "yes" } else { "no" },
     );
+    if let Some(pattern) = &package.tag_pattern {
+        write_detail_field(&mut out, "Tag pattern", pattern);
+    }
 
     if !package.match_pattern.is_empty() || !package.exclude_pattern.is_empty() {
         out.push('\n');

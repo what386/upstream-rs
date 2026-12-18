@@ -20,6 +20,8 @@ pub struct PackageReference {
     pub build_commit: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build_profile: Option<BuildProfile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag_pattern: Option<String>,
     #[serde(default)]
     pub match_pattern: PatternTable,
     #[serde(default)]
@@ -45,6 +47,7 @@ impl PackageReference {
         package.build_branch = self.build_branch;
         package.build_commit = self.build_commit;
         package.build_profile = self.build_profile;
+        package.tag_pattern = self.tag_pattern;
         package.match_pattern = self.match_pattern;
         package.exclude_pattern = self.exclude_pattern;
         package
@@ -64,6 +67,7 @@ impl PackageReference {
             build_branch: package.build_branch,
             build_commit: package.build_commit,
             build_profile: package.build_profile,
+            tag_pattern: package.tag_pattern,
             match_pattern: package.match_pattern,
             exclude_pattern: package.exclude_pattern,
             trust_mode: None,
@@ -104,6 +108,7 @@ mod tests {
             build_branch: Some("main".to_string()),
             build_commit: Some("abcdef123456".to_string()),
             build_profile: Some(crate::models::common::enums::BuildProfile::Rust),
+            tag_pattern: None,
             match_pattern: PatternTable::from_patterns(["x86_64"]),
             exclude_pattern: PatternTable::from_patterns(["debug"]),
             trust_mode: None,

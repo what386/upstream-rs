@@ -241,6 +241,41 @@ impl ProviderManager {
         Ok(release)
     }
 
+    pub(crate) async fn latest_release_for_package(
+        &self,
+        package: &Package,
+    ) -> Result<Option<Release>> {
+        let Some(tag_pattern) = package.tag_pattern.as_deref() else {
+            return self
+                .get_latest_release(
+                    &package.repo_slug,
+                    &package.provider,
+                    &package.channel,
+                    package.base_url.as_deref(),
+                )
+                .await
+                .map(Some);
+        };
+        let tag_pattern = glob::Pattern::new(tag_pattern)?;
+        let releases = self
+            .get_releases(
+                &package.repo_slug,
+                &package.provider,
+                None,
+                None,
+                package.base_url.as_deref(),
+            )
+            .await?;
+        Ok(releases
+            .into_iter()
+            .filter(|release| {
+                !release.is_draft
+                    && Self::release_matches_channel(release, &package.channel)
+                    && tag_pattern.matches(&release.tag)
+            })
+            .max_by(Release::cmp_version_then_published))
+    }
+
     pub async fn check_for_updates(&self, package: &Package) -> Result<Option<Release>> {
         if package.provider.is_http_download() {
             let resolved = self.resolve_provider(&package.provider, package.base_url.as_deref())?;
@@ -267,14 +302,9 @@ impl ProviderManager {
             };
         }
 
-        self.get_latest_release(
-            &package.repo_slug,
-            &package.provider,
-            &package.channel,
-            package.base_url.as_deref(),
-        )
-        .await
-        .map(|release| package.is_update_available(&release).then_some(release))
+        self.latest_release_for_package(package)
+            .await
+            .map(|release| release.filter(|release| package.is_update_available(release)))
     }
 
     pub fn is_nightly_release(tag: &str) -> bool {

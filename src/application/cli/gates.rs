@@ -158,11 +158,19 @@ pub fn validate(command: &Commands) -> GateResult {
             provider_options,
             search_options,
             channel,
+            tag_pattern,
             ..
         } => {
             search(provider_options, search_options)?;
             if let Some(provider) = &provider_options.provider {
                 registry_options(provider, Some(channel), None)?;
+                if tag_pattern.is_some() && !provider.is_forge() {
+                    return Err(invalid("--tag-pattern requires a forge source"));
+                }
+            }
+            if let Some(pattern) = tag_pattern {
+                glob::Pattern::new(pattern)
+                    .map_err(|error| invalid(format!("Invalid release tag pattern: {error}")))?;
             }
         }
         Commands::Reinstall {
@@ -342,6 +350,29 @@ mod tests {
                     "does not support repository search",
                 );
             }
+        }
+    }
+
+    #[test]
+    fn find_validates_release_tag_globs() {
+        let cli = parse(&["find", "monorepo", "--tag-pattern", "cli-v*"]);
+        assert!(validate(&cli.command).is_ok());
+        rejected(
+            &["find", "monorepo", "--tag-pattern", "["],
+            "Invalid release tag pattern",
+        );
+        for provider in ["crates-io", "appimagehub"] {
+            rejected(
+                &[
+                    "find",
+                    "monorepo",
+                    "--provider",
+                    provider,
+                    "--tag-pattern",
+                    "cli-v*",
+                ],
+                "--tag-pattern requires a forge source",
+            );
         }
     }
 

@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS packages (
     build_branch TEXT,
     build_commit TEXT,
     build_profile TEXT,
+    tag_pattern TEXT,
     is_pinned INTEGER NOT NULL CHECK (is_pinned IN (0, 1)),
     icon_path TEXT,
     install_path TEXT,

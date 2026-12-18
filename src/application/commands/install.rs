@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use indicatif::{ProgressBar, ProgressDrawTarget, ProgressStyle};
 use std::time::Duration;
 
@@ -134,6 +134,7 @@ pub async fn run(
     kind: Filetype,
     version: Option<String>,
     semver: Option<String>,
+    tag_pattern: Option<String>,
     provider: Option<Provider>,
     base_url: Option<String>,
     channel: Channel,
@@ -154,6 +155,7 @@ pub async fn run(
             base_url,
             channel,
             selector: ReleaseSelector::from_options(version, semver),
+            tag_pattern,
             match_pattern,
             exclude_pattern,
             trust_mode,
@@ -207,7 +209,7 @@ async fn run_release_plan(
     let mut package_database = context.package_database()?;
 
     let trusted_keys = context.trusted_keys()?;
-    let package = build_package(
+    let mut package = build_package(
         &context.provider_manager,
         source.source,
         source.kind,
@@ -218,6 +220,14 @@ async fn run_release_plan(
         source.exclude_pattern,
     )
     .await?;
+    if let Some(pattern) = source.tag_pattern {
+        anyhow::ensure!(
+            package.provider.is_forge(),
+            "--tag-pattern requires a forge source"
+        );
+        glob::Pattern::new(&pattern).context("Invalid release tag pattern")?;
+        package.tag_pattern = Some(pattern);
+    }
 
     let mut install_operation = InstallOperation::new(
         &context.provider_manager,

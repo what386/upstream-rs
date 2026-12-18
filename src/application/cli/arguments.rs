@@ -52,6 +52,10 @@ pub enum Commands {
         #[command(flatten)]
         install_options: InstallOptions,
 
+        /// Follow forge releases whose tags match this glob
+        #[arg(long, conflicts_with_all = ["tag", "semver"])]
+        tag_pattern: Option<String>,
+
         /// Trust verification mode for downloaded assets
         #[arg(long = "trust", value_enum, default_value_t = TrustMode::BestEffort)]
         trust_mode: TrustMode,
@@ -123,7 +127,8 @@ pub enum Commands {
     /// Reinstall packages from their stored source metadata
     #[command(
         long_about = "Reinstall packages from their stored source metadata.\n\n\
-        Release packages use the recorded tag. Source builds use the recorded tag or branch. \
+        Forge packages use the recorded tag. Source builds use the recorded tag or branch. \
+        Direct and scraper packages use the current artifact at their saved source. \
         Install options override stored settings for the replacement."
     )]
     Reinstall {
@@ -367,6 +372,10 @@ pub enum Commands {
 
         #[command(flatten)]
         asset_options: AssetOptions,
+
+        /// Follow releases whose tags match this glob after selecting a repository
+        #[arg(long)]
+        tag_pattern: Option<String>,
 
         /// Release channel to track for upgrades
         #[arg(short, long, value_enum, default_value_t = Channel::Stable)]

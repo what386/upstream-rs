@@ -206,6 +206,62 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(paths[:2], [f"{api}/latest", f"{api}/tags/v1.2.4"])
         self.assertNotIn(api, paths)
 
+    def test_tag_glob_selects_the_same_release_stream_for_install_and_updates(self) -> None:
+        api = "/api/v1/repos/owner/monorepo/releases"
+        artifact = "/artifacts/tool.bin"
+        old = self.release("cli-v1.0.0")
+        matching = self.release("cli-v2.0.0")
+        unrelated = self.release("server-v9.0.0")
+        self.server.routes(
+            self.json_route(api, [unrelated, old]),
+            self.route(artifact, body=script("tool")),
+        )
+        self.install("owner/monorepo", "--provider", "gitea", "--base-url",
+                     self.server.base_url, "--tag-pattern", "cli-v*")
+        package_id = "gitea:owner/monorepo"
+        installed = package_from_list(package_id)
+        self.assertEqual(installed["release_tag"], "cli-v1.0.0")
+        self.assertEqual(installed["tag_pattern"], "cli-v*")
+
+        self.server.routes(
+            self.json_route(api, [unrelated, matching, old]),
+            self.route(artifact, body=script("tool")),
+        )
+        run_upstream("package", "pin", package_id)
+        self.assertEqual(run_upstream_json("upgrade", package_id, "--check")[0]["state"], "up_to_date")
+        run_upstream("package", "unpin", package_id)
+
+        check = run_upstream_json("upgrade", package_id, "--check")[0]
+        self.assertEqual(check["latest"], "2.0.0")
+        run_upstream("upgrade", package_id, "--yes")
+        upgraded = package_from_list(package_id)
+        self.assertEqual(upgraded["release_tag"], "cli-v2.0.0")
+        self.assertEqual(upgraded["tag_pattern"], "cli-v*")
+
+    def test_reinstall_refreshes_direct_and_scraper_packages(self) -> None:
+        for provider in ("direct", "scraper"):
+            with self.subTest(provider=provider):
+                name = f"{provider}-reinstall.bin"
+                artifact = f"/artifacts/{name}"
+                page = f"/{provider}-reinstall.html"
+
+                def serve(payload: str) -> None:
+                    self.server.routes(
+                        self.route(artifact, body=script(payload), content_type="application/octet-stream"),
+                        self.route(page, body=f'<a href="{artifact}" download>Download</a>', content_type="text/html"),
+                    )
+
+                serve("original")
+                self.install(self.server.base_url + (artifact if provider == "direct" else page),
+                             "--provider", provider)
+                installed = package_from_list(name if provider == "direct" else page.lstrip("/"))
+                package_id = installed["id"]
+                serve("replacement")
+                run_upstream("reinstall", package_id, "--dry-run")
+                self.assertEqual(package_path(installed).read_bytes(), script("original").encode())
+                run_upstream("reinstall", package_id, "--yes")
+                self.assertEqual(package_path(package_from_list(package_id)).read_bytes(), script("replacement").encode())
+
     def test_update_check_uses_the_installed_preview_channel(self) -> None:
         api = "/api/v1/repos/owner/tool/releases"
         self.server.write_bytes("tool.bin", script("old binary").encode())

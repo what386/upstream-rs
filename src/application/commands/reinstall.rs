@@ -610,6 +610,21 @@ async fn resolve_reinstall_release(
     package: &Package,
     install_options: &InstallOptions,
 ) -> Result<Release> {
+    if package.provider.is_http_download() {
+        anyhow::ensure!(
+            install_options.tag.is_none() && install_options.semver.is_none(),
+            "{} reinstall does not support --tag or --semver",
+            package.provider
+        );
+        return provider_manager
+            .get_latest_stable_release(
+                &package.repo_slug,
+                &package.provider,
+                package.base_url.as_deref(),
+            )
+            .await;
+    }
+
     if let Some(semver) = &install_options.semver {
         let requested = crate::models::common::Version::parse_strict_semver(semver)
             .or_else(|_| crate::models::common::Version::parse(semver))?;

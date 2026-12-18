@@ -228,19 +228,10 @@ impl<'a> PackageUpgrader<'a> {
         }
 
         let release = if force {
-            Some(
-                self.provider_manager
-                    .get_latest_release(
-                        &package.repo_slug,
-                        &package.provider,
-                        &package.channel,
-                        package.base_url.as_deref(),
-                    )
-                    .await
-                    .with_context(|| {
-                        format!("Failed to resolve latest release for '{}'", package.id)
-                    })?,
-            )
+            self.provider_manager
+                .latest_release_for_package(package)
+                .await
+                .with_context(|| format!("Failed to resolve latest release for '{}'", package.id))?
         } else {
             self.provider_manager
                 .check_for_updates(package)

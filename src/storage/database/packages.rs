@@ -521,9 +521,10 @@ fn write_package(tx: &Transaction<'_>, package: &Package) -> Result<()> {
             icon_path,
             install_path,
             last_upgraded,
-            build_profile
+            build_profile,
+            tag_pattern
         ) VALUES (
-            ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23
+            ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24
         )
         ON CONFLICT(id) DO UPDATE SET
             repo_slug = excluded.repo_slug,
@@ -547,7 +548,8 @@ fn write_package(tx: &Transaction<'_>, package: &Package) -> Result<()> {
             icon_path = excluded.icon_path,
             install_path = excluded.install_path,
             last_upgraded = excluded.last_upgraded,
-            build_profile = excluded.build_profile",
+            build_profile = excluded.build_profile,
+            tag_pattern = excluded.tag_pattern",
         params![
             package.id,
             package.repo_slug,
@@ -572,6 +574,7 @@ fn write_package(tx: &Transaction<'_>, package: &Package) -> Result<()> {
             optional_path_to_db(&package.install_path)?,
             package.last_upgraded.display_with_offset(jiff::tz::Offset::UTC).to_string(),
             package.build_profile.as_ref().map(enum_to_db).transpose()?,
+            package.tag_pattern,
         ],
     )
     .with_context(|| format!("Failed to write package '{}'", package.id))?;

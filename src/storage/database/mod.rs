@@ -11,7 +11,7 @@ mod settings;
 pub use api::PackageDatabase;
 pub use settings::PackageSettings;
 
-pub const PACKAGE_DB_SCHEMA_VERSION: u32 = 16;
+pub const PACKAGE_DB_SCHEMA_VERSION: u32 = 17;
 pub const MIN_PACKAGE_DB_SCHEMA_VERSION: u32 = 11;
 
 const SCHEMA_SQL: &str = include_str!("schema.sql");
@@ -72,6 +72,7 @@ fn migrate_schema(conn: &Connection, mut current_version: u32) -> Result<()> {
             13 => (MIGRATION_013_TO_014, 14),
             14 => (include_str!("migrations/014-to-015.sql"), 15),
             15 => (include_str!("migrations/015-to-016.sql"), 16),
+            16 => (include_str!("migrations/016-to-017.sql"), 17),
             version => bail!(
                 "Unsupported package database schema version {}. Expected version {} or earlier.",
                 version,
@@ -121,7 +122,9 @@ mod tests {
             .filter(|line| {
                 !matches!(
                     line.trim(),
-                    "position INTEGER CHECK (position >= 0)," | "build_profile TEXT,"
+                    "position INTEGER CHECK (position >= 0),"
+                        | "build_profile TEXT,"
+                        | "tag_pattern TEXT,"
                 )
             })
             .collect::<Vec<_>>()

@@ -408,17 +408,19 @@ impl<'a> PackageInstaller<'a> {
                 })?
         } else {
             self.provider_manager
-                .get_latest_release(
-                    &package.repo_slug,
-                    &package.provider,
-                    &package.channel,
-                    package.base_url.as_deref(),
-                )
+                .latest_release_for_package(package)
                 .await
                 .context(format!(
                     "Failed to fetch latest {} release for '{}'",
                     package.channel, package.repo_slug
                 ))?
+                .ok_or_else(|| {
+                    anyhow!(
+                        "No {} release matches the selection for '{}'",
+                        package.channel,
+                        package.id
+                    )
+                })?
         };
 
         let best_asset = self
