@@ -139,6 +139,27 @@ impl PreparedInstall {
         Ok(package)
     }
 
+    async fn prepare_generated_completions<H>(&self, message_callback: &mut Option<H>) -> Result<()>
+    where
+        H: FnMut(&str),
+    {
+        if self.workspace.integration.shell_completions
+            && self.workspace.integration.generate_shell_completions
+            && let Some(executable) = self.package.primary_executable()
+            && let Err(error) = CompletionManager::with_paths(self.workspace.completions())
+                .generate_missing(executable, self.workspace.root(), message_callback)
+                .await
+        {
+            if error.is::<cancellation::Cancelled>() {
+                return Err(error);
+            }
+            if let Some(callback) = message_callback.as_mut() {
+                callback(&format!("Completion generation skipped: {error:#}"));
+            }
+        }
+        cancellation::check()
+    }
+
     fn install_completions(
         &self,
         paths: &UpstreamPaths,
@@ -726,6 +747,9 @@ impl<'a> PackageActivator<'a> {
             }
         }
 
+        prepared
+            .prepare_generated_completions(message_callback)
+            .await?;
         let updated_package = prepared.activate_payload(self.paths)?;
         let mut activated_paths: Vec<_> = updated_package.install_path.iter().cloned().collect();
         let mut completion_backups = Vec::new();
@@ -893,6 +917,9 @@ impl<'a> PackageActivator<'a> {
             check_vacant_path(final_install_path)?;
         }
 
+        prepared
+            .prepare_generated_completions(message_callback)
+            .await?;
         let backup_dir = Self::backup_dir(self.paths, &previous_package.id)?;
         let mut backup = ReplacementBackup::new(
             previous_package.clone(),
@@ -1549,6 +1576,90 @@ mod tests {
         );
 
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn generates_missing_completions_only_when_enabled() {
+        use crate::{
+            services::integration::{CompletionManager, CompletionShell},
+            storage::system::config::ConfigStorage,
+        };
+
+        if !CompletionManager::installed_shells().contains(&CompletionShell::Bash) {
+            return;
+        }
+
+        let root = tempfile::tempdir().unwrap();
+        let paths = test_support::upstream_paths(root.path());
+        fs::create_dir_all(&paths.state.symlinks_dir).unwrap();
+        let mut database = PackageDatabase::open(&paths.metadata.packages_database_file).unwrap();
+        let activator = PackageActivator::new(&paths);
+        let [bash, ..] = CompletionManager::new(&paths).package_completion_paths("tool");
+        let stage = |bytes: &[u8]| stage_binary(&paths, "owner/tool", "tool", "tool.bin", bytes);
+        let generator = b"#!/bin/sh\ncase \"$*\" in\n  --help) echo '  completions    Generate shell completions' ;;\n  'completions bash') echo '# generated bash completion' ;;\n  *) exit 1 ;;\nesac\n";
+        let unsupported = b"#!/bin/sh\necho 'Shell completions are available online.'\n";
+        let mut messages = None::<fn(&str)>;
+        let mut progress = None::<fn(super::PackageProgressEvent)>;
+
+        let installed = activator
+            .install_new(
+                &mut database,
+                stage(generator),
+                Some(false),
+                &mut messages,
+                &mut progress,
+            )
+            .await
+            .unwrap();
+        assert!(!bash.exists());
+
+        ConfigStorage::new(&paths.config.config_file)
+            .unwrap()
+            .try_set_value("integration.generate_shell_completions", "true")
+            .unwrap();
+        let replacement = activator
+            .replace(
+                &installed,
+                stage(unsupported),
+                false,
+                &mut messages,
+                &mut progress,
+            )
+            .await
+            .unwrap();
+        let installed = activator.persist(&mut database, replacement).unwrap();
+        assert!(!bash.exists());
+
+        let replacement = activator
+            .replace(
+                &installed,
+                stage(generator),
+                false,
+                &mut messages,
+                &mut progress,
+            )
+            .await
+            .unwrap();
+        let installed = activator.persist(&mut database, replacement).unwrap();
+        assert_eq!(
+            fs::read_to_string(&bash).unwrap(),
+            "# generated bash completion\n"
+        );
+
+        let prepared = stage(generator);
+        let [staged_bash, ..] = CompletionManager::with_paths(prepared.workspace.completions())
+            .package_completion_paths("tool");
+        fs::write(staged_bash, "# bundled bash completion\n").unwrap();
+        let replacement = activator
+            .replace(&installed, prepared, false, &mut messages, &mut progress)
+            .await
+            .unwrap();
+        activator.persist(&mut database, replacement).unwrap();
+        assert_eq!(
+            fs::read_to_string(&bash).unwrap(),
+            "# bundled bash completion\n"
+        );
     }
 
     #[tokio::test]

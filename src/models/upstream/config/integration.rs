@@ -9,6 +9,8 @@ pub struct IntegrationConfig {
     pub systemd_daemon_reload: bool,
     /// Discover and install bundled shell completions.
     pub shell_completions: bool,
+    /// Run the staged package executable to generate missing shell completions.
+    pub generate_shell_completions: bool,
 }
 
 impl Default for IntegrationConfig {
@@ -17,6 +19,7 @@ impl Default for IntegrationConfig {
             systemd_units: true,
             systemd_daemon_reload: true,
             shell_completions: true,
+            generate_shell_completions: false,
         }
     }
 }

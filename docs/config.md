@@ -35,6 +35,7 @@ Use the full setting name with `config get` or `config set`. Use `true` or
 | `integration.systemd_units`         | `true`  | Install bundled systemd user units on Linux.                                   |
 | `integration.systemd_daemon_reload` | `true`  | Refresh systemd after managed unit files change.                               |
 | `integration.shell_completions`     | `true`  | Install shell completions bundled with packages.                               |
+| `integration.generate_shell_completions` | `false` | Run the package executable to generate completions for shells without a bundled file. |
 
 Smaller downloads use one connection; multiple connections require server
 support. Lower the connection and concurrency settings to reduce resource use.
@@ -42,6 +43,14 @@ Counts below `1` use `1`.
 
 Shell completion and systemd settings take effect when you install or replace a
 package. You must enable or start systemd services yourself.
+
+With both completion settings enabled, Upstream reads `<tool> --help` from the
+staged primary executable. If help lists a `completion` or `completions`
+subcommand, Upstream runs that subcommand for each detected shell that lacks a
+bundled completion. Enable generation only when you
+want packages you install or upgrade to execute with your user permissions.
+Each attempt has a five-second timeout and a 1 MiB output limit. Failed or
+unsupported commands do not prevent installation.
 
 ## Configuration file
 
