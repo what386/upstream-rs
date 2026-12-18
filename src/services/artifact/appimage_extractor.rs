@@ -30,6 +30,7 @@ impl AppImageExtractor {
         let extract_cache =
             create_temp_dir(temp_dir, &format!("upstream-appimage-{package_name}-"))
                 .context("Failed to create AppImage extraction directory")?;
+
         Ok(Self { extract_cache })
     }
 

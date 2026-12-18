@@ -62,6 +62,7 @@ impl ExtractionLimits {
             // Distinguish a file that ends exactly at the limit from excess data.
             self.reserve_bytes(remaining, input.read(&mut [0])? as u64)?;
         }
+
         Ok(())
     }
 }
@@ -430,6 +431,7 @@ fn decompress_7z(
     let seven_zip_limits = sevenz_rust2::ExtractLimits::new()
         .max_total_size(limits.bytes)
         .max_entries(limits.entries);
+
     sevenz_rust2::decompress_with_extract_fn_and_limits(
         File::open(input)?,
         extract_dir,
@@ -683,6 +685,7 @@ mod tests {
                 .unwrap();
             fs::write(source.join(name), b"data").unwrap();
         }
+
         zip_writer.finish().unwrap();
         drop(tar_writer.into_inner().unwrap());
         sevenz_rust2::compress_to_path(&source, &seven_zip).unwrap();
@@ -707,6 +710,7 @@ mod tests {
             ] {
                 let error = decompress_with_limits(&archive, &output, &mut |_, _| {}, limits)
                     .expect_err("reject over-budget archive");
+
                 assert!(error.to_string().contains(expected), "{archive:?}: {error}");
                 assert_eq!(fs::read_dir(&output).unwrap().count(), 0);
             }
@@ -721,6 +725,7 @@ mod tests {
                 },
             )
             .expect("allow an archive that meets the exact byte limit");
+
             assert_eq!(fs::read(extracted.join("first")).unwrap(), b"data");
             assert_eq!(fs::read(extracted.join("second")).unwrap(), b"data");
         }
@@ -741,6 +746,7 @@ mod tests {
             },
         )
         .expect_err("reject over-budget output");
+
         assert!(error.to_string().contains("size limit"), "{error}");
         assert_eq!(fs::read_dir(&output).unwrap().count(), 0);
 
@@ -754,6 +760,7 @@ mod tests {
             },
         )
         .expect("allow output that meets the exact byte limit");
+
         assert_eq!(fs::read(extracted).unwrap(), b"hello-gz");
     }
 

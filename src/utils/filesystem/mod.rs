@@ -19,6 +19,7 @@ pub(crate) fn create_temp_dir(parent: &Path, prefix: &str) -> Result<tempfile::T
         use std::os::unix::fs::PermissionsExt;
         builder.permissions(fs::Permissions::from_mode(0o700));
     }
+
     builder.prefix(prefix).tempdir_in(parent).with_context(|| {
         format!(
             "Failed to create temporary directory in '{}'",

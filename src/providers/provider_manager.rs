@@ -256,6 +256,7 @@ impl ProviderManager {
                 .await
                 .map(Some);
         };
+
         let tag_pattern = glob::Pattern::new(tag_pattern)?;
         let releases = self
             .get_releases(
@@ -266,6 +267,7 @@ impl ProviderManager {
                 package.base_url.as_deref(),
             )
             .await?;
+
         Ok(releases
             .into_iter()
             .filter(|release| {

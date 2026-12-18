@@ -54,6 +54,7 @@ pub(crate) fn require_confirmation_terminal() -> anyhow::Result<()> {
             "Confirmation required for non-interactive input. Re-run with --yes to continue."
         );
     }
+
     Ok(())
 }
 

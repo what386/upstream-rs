@@ -36,6 +36,7 @@ pub(crate) fn run_command_output(command: &mut Command) -> Result<Output> {
             Stream::Stderr => stderr.extend_from_slice(&bytes),
         },
     )?;
+
     Ok(Output {
         status,
         stdout,
@@ -59,6 +60,7 @@ pub fn run_command_with_line_callback(
                     Some(line) => line.strip_suffix(b"\r").unwrap_or(line),
                     None => &bytes,
                 };
+
                 callback(&String::from_utf8_lossy(line));
             }
         },
@@ -84,9 +86,11 @@ pub(crate) async fn run_command_with_chunks(
             },
         )
     });
+
     while let Some((stream, bytes)) = receiver.recv().await {
         on_output(stream, &bytes);
     }
+
     worker.await.context("Subprocess task failed")?
 }
 
@@ -107,6 +111,7 @@ fn read_stream(
                     reader.read(&mut bytes)
                 }
             };
+
             let result = match read {
                 Ok(0) => break,
                 Ok(len) => {
@@ -118,6 +123,7 @@ fn read_stream(
                     break;
                 }
             };
+
             if sender.send((stream, result)).is_err() {
                 break;
             }
@@ -137,6 +143,7 @@ fn run_command(
         .stderr(Stdio::piped())
         .spawn()
         .context("Failed to execute command")?;
+
     let (sender, receiver) = mpsc::channel();
     read_stream(
         child.stdout.take().expect("piped stdout"),
@@ -168,13 +175,16 @@ fn run_command(
             if let Some(status) = child.try_wait().context("Failed to wait for command")? {
                 return Ok(status);
             }
+
             thread::sleep(POLL_INTERVAL);
         }
     })();
+
     if result.is_err() {
         let _ = child.kill();
         let _ = child.wait();
     }
+
     result
 }
 
@@ -197,6 +207,7 @@ mod tests {
             .recv_timeout(Duration::from_secs(5))
             .expect("child should finish after both pipes are drained")
             .expect("capture child output");
+
         assert_eq!(output.status.code(), Some(7));
         assert_eq!(output.stdout.len(), 262_147);
         assert_eq!(output.stderr.len(), 262_147);

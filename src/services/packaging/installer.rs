@@ -170,6 +170,7 @@ impl<'a> PackageInstaller<'a> {
         let add_entry = plan.add_entry;
         let trust_mode =
             matches!(&plan.source, PlannedInstallSource::Release { .. }).then_some(plan.trust_mode);
+
         let installed = self
             .materialize_install(
                 trusted_keys,
@@ -1006,6 +1007,7 @@ mod tests {
             .await
             .err()
             .expect("empty file list should fail planning");
+
         assert!(
             error
                 .to_string()
@@ -1094,6 +1096,7 @@ mod tests {
             installer.scratch_path().parent(),
             Some(paths.install.tmp_dir.as_path())
         );
+
         let workspace = installer.take_workspace().unwrap();
         let staged =
             PackageInstaller::new_for_workspace(&provider_manager, &paths, workspace).unwrap();
@@ -1279,6 +1282,7 @@ mod tests {
 
         let installer = PackageInstaller::new_for_workspace(&provider_manager, &paths, workspace)
             .expect("staged installer");
+
         let scratch_path = installer.scratch_path().to_path_buf();
         assert_eq!(scratch_path.parent(), Some(paths.install.tmp_dir.as_path()));
 
@@ -1291,6 +1295,7 @@ mod tests {
             crate::models::common::Version::new(1, 0, 0, false),
             &mut no_messages,
         );
+
         let error = result.expect_err("reject the invalid artifact");
         assert!(error.to_string().contains("not a recognized executable"));
         assert!(artifact.exists());

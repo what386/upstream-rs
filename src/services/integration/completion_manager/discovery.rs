@@ -80,6 +80,7 @@ pub(super) fn classify_completion_path(
             priority: 0,
         });
     }
+
     let extension = path.extension()?.to_string_lossy();
     let shell = CompletionShell::from_extension(&extension)?;
     let lower_file_name = file_name.to_ascii_lowercase();
@@ -151,6 +152,7 @@ mod tests {
                 .shell,
             CompletionShell::Zsh
         );
+
         assert!(classify_completion_path("rg", Path::new("completions/_other")).is_none());
         assert!(classify_completion_path("rg", Path::new("README.md")).is_none());
         for name in ["rg.nu", "completions.nu", "completions/rg-completions.nu"] {

@@ -183,6 +183,7 @@ pub async fn run(
         trusted_keys,
         context.app_config.concurrency,
     )?;
+
     package_upgrade.exclude_packages(&exclude)?;
 
     // Handle --check flag
@@ -872,6 +873,7 @@ async fn run_dry_run(
     let preview_rows = package_upgrade
         .preview_upgrade(names, force_option, &mut |_| {})
         .await;
+
     crate::application::cancellation::check()?;
 
     let impact = match &preview_rows {

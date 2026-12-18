@@ -132,6 +132,7 @@ impl<'a> BuildWorker<'a> {
         cancellation::check()?;
         let (artifact_dir, persisted_binaries) =
             Self::persist_binaries(&artifact, &self.paths.install.tmp_dir)?;
+
         let integration =
             crate::storage::system::config::ConfigStorage::new(&self.paths.config.config_file)?
                 .get_config()
@@ -225,6 +226,7 @@ mod tests {
         let (directory, persisted) =
             BuildWorker::persist_binaries(std::slice::from_ref(&src), &staging)
                 .expect("persist artifact");
+
         assert_eq!(directory.path().parent(), Some(staging.as_path()));
         assert_eq!(fs::read(&persisted[0]).unwrap(), b"binary-data");
 

@@ -21,9 +21,11 @@ pub(super) fn is_gpg_signature(path: &Path, name: &str) -> Result<bool> {
     if name.ends_with(".asc") {
         return Ok(true);
     }
+
     if !is_gpg_candidate(name) {
         return Ok(false);
     }
+
     let mut prefix = [0; 64];
     let size = fs::File::open(path)?.read(&mut prefix)?;
     let prefix = prefix[..size].trim_ascii_start();
@@ -64,6 +66,7 @@ pub(super) fn verify_gpg_signature(
         }
         Err(error) => return Err(error).context("Failed to run gpg"),
     };
+
     Ok(verification_status(
         output.status.success(),
         &String::from_utf8_lossy(&output.stdout),
@@ -75,6 +78,7 @@ fn verification_status(success: bool, report: &str) -> SignatureVerificationStat
         .lines()
         .filter_map(|line| line.strip_prefix("[GNUPG:] "))
         .collect();
+
     if statuses.iter().any(|status| {
         matches!(
             keyword(status),
@@ -95,6 +99,7 @@ fn verification_status(success: bool, report: &str) -> SignatureVerificationStat
             }) else {
                 continue;
             };
+
             saw_valid = true;
             // Trust belongs to this signature, not another signature in the file.
             if signature
@@ -109,6 +114,7 @@ fn verification_status(success: bool, report: &str) -> SignatureVerificationStat
             }
         }
     }
+
     if saw_valid || statuses.iter().any(|status| keyword(status) == "NO_PUBKEY") {
         SignatureVerificationStatus::NoTrustedKeyMatched
     } else {
@@ -132,6 +138,7 @@ mod tests {
 [GNUPG:] NEWSIG
 [GNUPG:] VALIDSIG text 2026-01-01 1 0 4 0 1 10 01
 [GNUPG:] TRUST_FULLY 0 pgp";
+
         assert!(matches!(
             verification_status(true, report),
             SignatureVerificationStatus::NoTrustedKeyMatched

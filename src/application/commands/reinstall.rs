@@ -616,6 +616,7 @@ async fn resolve_reinstall_release(
             "{} reinstall does not support --tag or --semver",
             package.provider
         );
+
         return provider_manager
             .get_latest_stable_release(
                 &package.repo_slug,

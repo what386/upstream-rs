@@ -42,6 +42,7 @@ impl<'a> SignatureVerifier<'a> {
         let Some(filename) = asset_path.file_name().and_then(|name| name.to_str()) else {
             return false;
         };
+
         release.assets.iter().any(|asset| {
             is_gpg_candidate(&asset.name.to_ascii_lowercase())
                 && signature_target_name(&asset.name)
@@ -79,12 +80,15 @@ impl<'a> SignatureVerifier<'a> {
             }) else {
                 continue;
             };
+
             let name = signature_asset.name.to_ascii_lowercase();
             if name.ends_with(".asc") && matches!(target, SignatureTarget::ReleaseAsset(_)) {
                 continue;
             }
+
             let has_legacy_keys = !trusted_keys.minisign_public_keys.is_empty()
                 || !trusted_keys.cosign_public_keys.is_empty();
+
             if !is_gpg_candidate(&name) && !has_legacy_keys {
                 saw_targeted_signature = true;
                 continue;
@@ -106,6 +110,7 @@ impl<'a> SignatureVerifier<'a> {
                 if matches!(target, SignatureTarget::ReleaseAsset(_)) {
                     continue;
                 }
+
                 saw_targeted_signature = true;
                 let payload = asset_path.to_path_buf();
                 tokio::task::spawn_blocking(move || verify_gpg_signature(&payload, &signature_path))
@@ -115,16 +120,19 @@ impl<'a> SignatureVerifier<'a> {
                 if !has_legacy_keys {
                     continue;
                 }
+
                 let contents = read_utf8_or_utf16(&signature_path)?;
                 let minisign = name.ends_with(".minisig")
                     || (!name.ends_with(".cosign.sig")
                         && (contents.starts_with("untrusted comment:")
                             || minisign_verify::Signature::decode(&contents).is_ok()));
+
                 if (minisign && trusted_keys.minisign_public_keys.is_empty())
                     || (!minisign && trusted_keys.cosign_public_keys.is_empty())
                 {
                     continue;
                 }
+
                 let bytes = match target {
                     SignatureTarget::InstallAsset => read_asset_bytes(asset_path)?,
                     SignatureTarget::ReleaseAsset(manifest) => {
@@ -132,17 +140,21 @@ impl<'a> SignatureVerifier<'a> {
                             .provider_manager
                             .download_asset(manifest, provider, self.download_cache, dl_progress)
                             .await?;
+
                         read_asset_bytes(&path)?
                     }
                 };
+
                 let status = if minisign {
                     verify_minisign_signature(&bytes, &contents, &trusted_keys.minisign_public_keys)
                 } else {
                     verify_cosign_signature(&bytes, &contents, &trusted_keys.cosign_public_keys)
                 };
+
                 if matches!(target, SignatureTarget::ReleaseAsset(_)) {
                     manifest = Some(bytes);
                 }
+
                 status
             };
 

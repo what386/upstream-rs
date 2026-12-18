@@ -22,6 +22,7 @@ pub(crate) async fn collect_release_pages<T>(
         let batch = fetch_page(page)
             .await
             .with_context(|| format!("Failed to get releases page {page}"))?;
+
         if batch.is_empty() {
             break;
         }
@@ -34,6 +35,7 @@ pub(crate) async fn collect_release_pages<T>(
             releases.truncate(max as usize);
             break;
         }
+
         if partial_page {
             break;
         }
@@ -68,6 +70,7 @@ pub(crate) async fn collect_newer_releases(
                 reached_cutoff = true;
             }
         }
+
         if reached_cutoff || partial_page {
             break;
         }
@@ -113,6 +116,7 @@ impl ForgeClient {
         let anonymous = http_client_builder()
             .default_headers(headers.clone())
             .build()?;
+
         let api = if let Some((name, mut value)) = credential {
             value.set_sensitive(true);
             headers.insert(name, value);

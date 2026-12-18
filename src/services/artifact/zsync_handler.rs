@@ -337,6 +337,7 @@ where
             Stream::Stdout => &mut stdout_buf,
             Stream::Stderr => &mut stderr_buf,
         };
+
         let new_output = append_zsync_output(buffer, bytes);
         emit_zsync_progress(new_output, total_size, progress_callback);
     })
@@ -370,6 +371,7 @@ fn append_zsync_output<'a>(buffer: &'a mut Vec<u8>, bytes: &[u8]) -> &'a [u8] {
         .iter()
         .rposition(|byte| !byte.is_ascii_digit() && *byte != b'.')
         .map_or(0, |index| index + 1);
+
     buffer.extend_from_slice(bytes);
     &buffer[start..]
 }

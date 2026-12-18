@@ -541,16 +541,19 @@ where
 fn validate_executable(path: &Path, filetype: Filetype) -> Result<()> {
     let format = executable_format::detect(path)
         .with_context(|| format!("Failed to inspect executable '{}'", path.display()))?;
+
     let recognized = match filetype {
         Filetype::AppImage => matches!(format, Some(ExecutableFormat::Elf)),
         Filetype::WinExe => matches!(format, Some(ExecutableFormat::Pe { .. })),
         _ => format.is_some(),
     };
+
     anyhow::ensure!(
         recognized,
         "Payload '{}' is not a recognized executable for {filetype}",
         path.display()
     );
+
     Ok(())
 }
 
@@ -1247,6 +1250,7 @@ mod wrapped_winexe_tests {
             fs::read(destination).unwrap(),
             test_support::pe_executable_header()
         );
+
         assert!(archive.exists());
         drop(workspace);
         fs::remove_dir_all(root).unwrap();

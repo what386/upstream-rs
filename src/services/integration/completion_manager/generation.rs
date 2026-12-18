@@ -31,6 +31,7 @@ impl CompletionManager<'_> {
                 missing.push((shell, destination));
             }
         }
+
         if missing.is_empty() {
             return Ok(());
         }
@@ -40,9 +41,11 @@ impl CompletionManager<'_> {
             path.starts_with(workspace.canonicalize()?),
             "Completion generator is outside the package workspace"
         );
+
         let Some(help) = command_output(&path, &["--help"]).await? else {
             return Ok(());
         };
+
         let Some(subcommand) = advertised_completion_command(&help) else {
             return Ok(());
         };
@@ -55,12 +58,15 @@ impl CompletionManager<'_> {
                         write_atomic(&destination, output.as_bytes())?;
                         message!(message_callback, "Generated {} completion", shell.label());
                     }
+
                     Ok(())
                 });
+
             if let Err(error) = result {
                 if error.is::<Cancelled>() {
                     return Err(error);
                 }
+
                 message!(
                     message_callback,
                     "{} completion generation skipped: {error:#}",
@@ -99,6 +105,7 @@ async fn command_output(executable: &Path, arguments: &[&str]) -> Result<Option<
     let mut child = command
         .spawn()
         .context("Failed to run completion generator")?;
+
     let stdout = child.stdout.take().expect("piped output");
     let mut output = Vec::new();
     let collect = async {
@@ -111,11 +118,13 @@ async fn command_output(executable: &Path, arguments: &[&str]) -> Result<Option<
             output.len() <= MAX_OUTPUT_BYTES,
             "Completion generator exceeded the output size limit"
         );
+
         child
             .wait()
             .await
             .context("Failed to wait for completion generator")
     };
+
     let status = cancellation::current()
         .until_cancelled(tokio::time::timeout(COMMAND_TIMEOUT, collect))
         .await
@@ -124,6 +133,7 @@ async fn command_output(executable: &Path, arguments: &[&str]) -> Result<Option<
     if status.is_err() {
         let _ = child.kill().await;
     }
+
     if !status?.success() || output.iter().all(u8::is_ascii_whitespace) {
         return Ok(None);
     }
@@ -133,6 +143,7 @@ async fn command_output(executable: &Path, arguments: &[&str]) -> Result<Option<
         !output.contains('\0'),
         "Completion generator returned a NUL byte"
     );
+
     Ok(Some(output))
 }
 
@@ -148,12 +159,14 @@ mod tests {
             ),
             Some("completion")
         );
+
         assert_eq!(
             advertised_completion_command(
                 "Subcommands:\n  completions  Generate shell completions"
             ),
             Some("completions")
         );
+
         assert_eq!(
             advertised_completion_command(
                 "Shell completions are available online.\n  --completions  Print status"
@@ -182,6 +195,7 @@ mod tests {
         let error = command_output(&executable, &["completion", "bash"])
             .await
             .unwrap_err();
+
         assert!(error.to_string().contains("exceeded the output size limit"));
     }
 }

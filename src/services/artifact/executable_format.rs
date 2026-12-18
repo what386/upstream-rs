@@ -29,6 +29,7 @@ pub(crate) fn detect(path: &Path) -> io::Result<Option<ExecutableFormat>> {
     } else {
         has_shebang(&header).then_some(ExecutableFormat::Script)
     };
+
     Ok(format)
 }
 
@@ -36,15 +37,18 @@ fn has_shebang(header: &[u8]) -> bool {
     let Some(line) = header.strip_prefix(b"#!") else {
         return false;
     };
+
     let line = line
         .split(|byte| *byte == b'\n')
         .next()
         .unwrap_or_default()
         .trim_ascii_start();
+
     let interpreter = line
         .split(u8::is_ascii_whitespace)
         .next()
         .unwrap_or_default();
+
     interpreter.len() > 1 && interpreter.starts_with(b"/") && !line.contains(&0)
 }
 
@@ -52,11 +56,13 @@ fn elf_executable(header: &[u8]) -> bool {
     let Some(class) = header.get(4) else {
         return false;
     };
+
     let entry = match class {
         1 if header.len() >= 52 => &header[24..28],
         2 if header.len() >= 64 => &header[24..32],
         _ => return false,
     };
+
     if header[6] != 1 {
         return false;
     }
@@ -66,6 +72,7 @@ fn elf_executable(header: &[u8]) -> bool {
         2 => u16::from_be_bytes([header[16], header[17]]),
         _ => return false,
     };
+
     // ET_EXEC, or ET_DYN with an entry point for position-independent executables.
     kind == 2 || (kind == 3 && entry.iter().any(|byte| *byte != 0))
 }
@@ -74,13 +81,16 @@ fn pe_executable(file: &mut File, dos: &[u8]) -> io::Result<Option<ExecutableFor
     let Some(offset) = dos.get(60..64) else {
         return Ok(None);
     };
+
     let offset = u64::from(u32::from_le_bytes(offset.try_into().unwrap()));
     if offset < 64 {
         return Ok(None);
     }
+
     let Some(pe) = read_header_at::<94>(file, offset)? else {
         return Ok(None);
     };
+
     let optional_size = u64::from(u16::from_le_bytes([pe[20], pe[21]]));
     let flags = u16::from_le_bytes([pe[22], pe[23]]);
     let magic = u16::from_le_bytes([pe[24], pe[25]]);
@@ -103,6 +113,7 @@ fn mach_o_executable(header: &[u8]) -> bool {
     if header.len() < 28 {
         return false;
     }
+
     let file_type = header[12..16].try_into().unwrap();
     let kind = match &header[..4] {
         [0xce, 0xfa, 0xed, 0xfe] => u32::from_le_bytes(file_type),
@@ -111,6 +122,7 @@ fn mach_o_executable(header: &[u8]) -> bool {
         [0xfe, 0xed, 0xfa, 0xcf] if header.len() >= 32 => u32::from_be_bytes(file_type),
         _ => return false,
     };
+
     kind == 2 // MH_EXECUTE
 }
 
@@ -130,15 +142,18 @@ fn universal_executable(file: &mut File, header: &[u8]) -> io::Result<bool> {
     } else {
         return Ok(false);
     };
+
     let count = u64::from(u32::from_be_bytes(header[4..8].try_into().unwrap()));
     // Verify a real Mach-O slice so other formats with CAFEBABE magic fail.
     if count == 0 || offset < 8 + count * entry_size || size < 32 {
         return Ok(false);
     }
+
     let file_len = file.metadata()?.len();
     if offset.checked_add(size).is_none_or(|end| end > file_len) {
         return Ok(false);
     }
+
     Ok(read_header_at::<32>(file, offset)?.is_some_and(|slice| mach_o_executable(&slice)))
 }
 
@@ -163,8 +178,10 @@ mod tests {
         let path = std::env::current_exe().unwrap();
         #[cfg(target_os = "linux")]
         assert_eq!(detect(&path).unwrap(), Some(ExecutableFormat::Elf));
+
         #[cfg(target_os = "macos")]
         assert_eq!(detect(&path).unwrap(), Some(ExecutableFormat::MachO));
+
         #[cfg(windows)]
         assert!(matches!(
             detect(&path),

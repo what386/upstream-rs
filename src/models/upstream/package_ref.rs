@@ -132,6 +132,7 @@ mod tests {
             package.build_profile,
             Some(crate::models::common::enums::BuildProfile::Rust)
         );
+
         assert!(package.install_path.is_none());
         assert!(package.executables.is_empty());
         assert_eq!(package.version.to_string(), "0.0.0");

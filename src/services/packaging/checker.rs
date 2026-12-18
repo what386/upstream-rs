@@ -194,6 +194,7 @@ mod tests {
     async fn cancellation_stops_queued_checks_and_returns_an_error() {
         let provider_manager =
             ProviderManager::new(None, None, None, Default::default()).expect("provider manager");
+
         let cancellation = Cancellation::new();
         let checker = PackageChecker {
             provider_manager: &provider_manager,
@@ -203,6 +204,7 @@ mod tests {
             },
             cancellation: cancellation.clone(),
         };
+
         let packages = vec![pinned_package("first"), pinned_package("second")];
         let mut checked_names = Vec::new();
 

@@ -30,5 +30,6 @@ fn format_settings(settings: std::collections::HashMap<String, String>) -> Strin
     for (key, value) in entries {
         let _ = writeln!(output, "  {key} = {value}");
     }
+
     output
 }

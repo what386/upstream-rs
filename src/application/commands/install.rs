@@ -220,11 +220,13 @@ async fn run_release_plan(
         source.exclude_pattern,
     )
     .await?;
+
     if let Some(pattern) = source.tag_pattern {
         anyhow::ensure!(
             package.provider.is_forge(),
             "--tag-pattern requires a forge source"
         );
+
         glob::Pattern::new(&pattern).context("Invalid release tag pattern")?;
         package.tag_pattern = Some(pattern);
     }

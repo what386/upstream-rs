@@ -85,12 +85,14 @@ fn migrate_schema(conn: &Connection, mut current_version: u32) -> Result<()> {
                 "Failed to migrate package database schema from version {current_version} to {next_version}"
             )
         };
+
         if current_version >= 14 {
             // Another connection may have migrated the database while waiting for the write lock.
             let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
             if schema_version(&tx)? == current_version {
                 tx.execute_batch(sql).with_context(migrate_context)?;
             }
+
             current_version = schema_version(&tx)?;
             tx.commit()?;
         } else {
@@ -157,6 +159,7 @@ mod tests {
                 .unwrap(),
             None
         );
+
         let mut package = crate::models::upstream::Package::with_defaults(
             "github:owner/cmake".into(),
             "owner/cmake".into(),

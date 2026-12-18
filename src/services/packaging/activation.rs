@@ -153,10 +153,12 @@ impl PreparedInstall {
             if error.is::<cancellation::Cancelled>() {
                 return Err(error);
             }
+
             if let Some(callback) = message_callback.as_mut() {
                 callback(&format!("Completion generation skipped: {error:#}"));
             }
         }
+
         cancellation::check()
     }
 
@@ -1505,6 +1507,7 @@ mod tests {
             "tool.bin",
             b"#!/bin/sh\n# payload\n",
         );
+
         let mut helper = prepared.package.executables[0].clone();
         helper.name = "helper".to_string();
         prepared.package.executables.push(helper);
@@ -1544,6 +1547,7 @@ mod tests {
             "tool.bin",
             b"#!/bin/sh\n# new payload\n",
         );
+
         let [first, second, ..] = CompletionManager::with_paths(prepared.workspace.completions())
             .package_completion_paths("tool");
 
@@ -1612,6 +1616,7 @@ mod tests {
             )
             .await
             .unwrap();
+
         assert!(!bash.exists());
 
         ConfigStorage::new(&paths.config.config_file)
@@ -1628,6 +1633,7 @@ mod tests {
             )
             .await
             .unwrap();
+
         let installed = activator.persist(&mut database, replacement).unwrap();
         assert!(!bash.exists());
 
@@ -1641,6 +1647,7 @@ mod tests {
             )
             .await
             .unwrap();
+
         let installed = activator.persist(&mut database, replacement).unwrap();
         assert_eq!(
             fs::read_to_string(&bash).unwrap(),
@@ -1650,11 +1657,13 @@ mod tests {
         let prepared = stage(generator);
         let [staged_bash, ..] = CompletionManager::with_paths(prepared.workspace.completions())
             .package_completion_paths("tool");
+
         fs::write(staged_bash, "# bundled bash completion\n").unwrap();
         let replacement = activator
             .replace(&installed, prepared, false, &mut messages, &mut progress)
             .await
             .unwrap();
+
         activator.persist(&mut database, replacement).unwrap();
         assert_eq!(
             fs::read_to_string(&bash).unwrap(),
@@ -1678,6 +1687,7 @@ mod tests {
             "tool.bin",
             b"#!/bin/sh\n# payload\n",
         );
+
         let [bash, fish, ..] = CompletionManager::new(&paths).package_completion_paths("tool");
         fs::create_dir_all(bash.parent().unwrap()).unwrap();
         fs::write(&bash, b"existing completion").unwrap();

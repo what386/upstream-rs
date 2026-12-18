@@ -233,8 +233,10 @@ impl<'a> UpgradeOperation<'a> {
                 .package_database
                 .resolve_package_id(name)?
                 .ok_or_else(|| anyhow!("Excluded package '{}' is not installed", name))?;
+
             self.excluded_ids.insert(id);
         }
+
         Ok(())
     }
 
@@ -271,6 +273,7 @@ impl<'a> UpgradeOperation<'a> {
                 .collect::<Result<Vec<_>>>()?,
             None => self.package_database.list_packages()?,
         };
+
         packages.retain(|package| !self.excluded_ids.contains(&package.id));
 
         let package_width = preview_package_width(&packages);

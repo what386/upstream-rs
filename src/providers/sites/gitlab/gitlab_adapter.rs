@@ -63,6 +63,7 @@ impl GitlabAdapter {
                 .client
                 .get_releases_page(project_path, per_page, page)
                 .await?;
+
             Ok(batch
                 .into_iter()
                 .map(|dto| self.convert_release(dto))

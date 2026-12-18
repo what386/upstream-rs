@@ -168,6 +168,7 @@ pub fn validate(command: &Commands) -> GateResult {
                     return Err(invalid("--tag-pattern requires a forge source"));
                 }
             }
+
             if let Some(pattern) = tag_pattern {
                 glob::Pattern::new(pattern)
                     .map_err(|error| invalid(format!("Invalid release tag pattern: {error}")))?;
@@ -455,9 +456,11 @@ mod tests {
             let args = ["upstream", "upgrade", "--check"]
                 .into_iter()
                 .chain(flags.iter().copied());
+
             let Err(error) = Cli::try_parse_from(args) else {
                 panic!("expected --check to conflict with {}", flags[0]);
             };
+
             assert_eq!(error.kind(), ErrorKind::ArgumentConflict);
             assert!(error.to_string().contains(flags[0]), "{error}");
         }

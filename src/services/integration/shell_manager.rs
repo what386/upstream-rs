@@ -221,6 +221,7 @@ mod tests {
 
         let mut package_database =
             PackageDatabase::open(&paths.metadata.packages_database_file).expect("open db");
+
         let package = Package::with_defaults(
             "tool".to_string(),
             "owner/tool".to_string(),
@@ -231,6 +232,7 @@ mod tests {
             Provider::Github,
             None,
         );
+
         package_database
             .upsert_package(&package)
             .expect("seed package");
@@ -249,6 +251,7 @@ mod tests {
 
         let nushell_content =
             fs::read_to_string(&paths.generated.paths_nu_file).expect("read paths.nu");
+
         assert_eq!(
             parse_nushell_paths_file(&nushell_content),
             vec![paths.state.symlinks_dir.display().to_string()]
