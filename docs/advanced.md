@@ -54,13 +54,20 @@ Release installs, upgrades, and reinstalls support these `--trust` modes:
 | `all`         | Require both a valid checksum and signature.                                         |
 | `none`        | Skip verification.                                                                   |
 
-Failed checks stop installation, including in `best-effort` mode. Signatures
-use minisign or cosign; import the publisher's public key when needed:
+Failed checks stop installation, including in `best-effort` mode. Upstream
+supports Minisign, Cosign, and OpenPGP signatures. For Minisign and Cosign,
+import a public key whose fingerprint you have confirmed with the publisher.
 
 ```bash
 upstream import keys ./publisher.pub
 upstream install owner/repo --trust signature
 ```
+
+OpenPGP verification requires GnuPG (`gpg` on `PATH`). Use your existing GnuPG
+keyring to manage the publisher's public key and its trust. Upstream uses the
+same GnuPG home as your shell, including `GNUPGHOME` if set. A detached
+`<asset>.asc` or OpenPGP `<asset>.sig` verifies the artifact's exact bytes when
+GnuPG reports full or ultimate validity for the signer.
 
 ZIP, tar, and 7z archives are limited to 250,000 entries and 16 GiB of
 uncompressed output per archive. The same size limit applies to compressed

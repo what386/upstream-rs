@@ -568,6 +568,7 @@ impl<'a> PackageInstaller<'a> {
                         let scheme_name = match scheme {
                             SignatureScheme::Minisign => "minisign",
                             SignatureScheme::Cosign => "cosign",
+                            SignatureScheme::Gpg => "GPG",
                         };
 
                         if let Some(id) = key_id {

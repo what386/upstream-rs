@@ -1,5 +1,6 @@
 mod asset_selector;
 mod cosign;
+mod gpg;
 mod minisign;
 mod orchestrator;
 
@@ -31,6 +32,7 @@ pub struct TrustedSignatureKeys {
 pub enum SignatureScheme {
     Minisign,
     Cosign,
+    Gpg,
 }
 
 #[derive(Debug)]

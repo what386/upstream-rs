@@ -26,6 +26,8 @@ pub fn find_signature_assets<'r>(release: &'r Release, asset_name: &str) -> Vec<
         format!("{basename}.cosign.sig"),
         format!("{asset_name}.sig"),
         format!("{basename}.sig"),
+        format!("{asset_name}.asc"),
+        format!("{basename}.asc"),
     ];
 
     for candidate in &specific_candidates {
@@ -59,7 +61,7 @@ pub fn find_signature_assets<'r>(release: &'r Release, asset_name: &str) -> Vec<
 
 pub fn signature_target_name(signature_asset_name: &str) -> Option<&str> {
     let lowered = signature_asset_name.to_ascii_lowercase();
-    for suffix in [".cosign.sig", ".minisig", ".sig"] {
+    for suffix in [".cosign.sig", ".minisig", ".sig", ".asc"] {
         if lowered.ends_with(suffix) {
             let target_len = signature_asset_name.len().saturating_sub(suffix.len());
             let target = &signature_asset_name[..target_len];
@@ -77,5 +79,6 @@ fn is_signature_filename(name: &str) -> bool {
     lowered.ends_with(".minisig")
         || lowered.ends_with(".cosign.sig")
         || lowered.ends_with(".sig")
+        || lowered.ends_with(".asc")
         || lowered.contains("signature")
 }

@@ -156,7 +156,10 @@ impl<'a> TrustVerifier<'a> {
             ChecksumVerificationStatus::NotChecked
         };
 
-        let signature_status = if self.should_verify_signature() {
+        let signature_status = if self.should_verify_signature()
+            || (self.trust_mode == TrustMode::BestEffort
+                && SignatureVerifier::has_gpg_candidate(release, asset_path))
+        {
             self.signature_verifier
                 .try_verify_file(
                     asset_path,

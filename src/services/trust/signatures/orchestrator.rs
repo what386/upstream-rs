@@ -15,6 +15,7 @@ use super::{
     SignatureVerificationStatus, TrustedSignatureKeys,
     asset_selector::{find_signature_assets, signature_target_name},
     cosign::verify_cosign_signature,
+    gpg::{is_gpg_candidate, is_gpg_signature, verify_gpg_signature},
     minisign::verify_minisign_signature,
     read_asset_bytes,
 };
@@ -22,11 +23,6 @@ use super::{
 enum SignatureTarget<'r> {
     InstallAsset,
     ReleaseAsset(&'r Asset),
-}
-
-struct ResolvedSignatureTarget {
-    is_manifest: bool,
-    path: std::path::PathBuf,
 }
 
 pub struct SignatureVerifier<'a> {
@@ -40,6 +36,17 @@ impl<'a> SignatureVerifier<'a> {
             provider_manager,
             download_cache,
         }
+    }
+
+    pub(crate) fn has_gpg_candidate(release: &Release, asset_path: &Path) -> bool {
+        let Some(filename) = asset_path.file_name().and_then(|name| name.to_str()) else {
+            return false;
+        };
+        release.assets.iter().any(|asset| {
+            is_gpg_candidate(&asset.name.to_ascii_lowercase())
+                && signature_target_name(&asset.name)
+                    .is_some_and(|name| name.eq_ignore_ascii_case(filename))
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -67,21 +74,21 @@ impl<'a> SignatureVerifier<'a> {
         let mut saw_invalid_signature = false;
 
         for signature_asset in find_signature_assets(release, asset_filename) {
-            let Some(target) = self
-                .try_resolve_signature_target(
-                    release,
-                    signature_asset,
-                    asset_filename,
-                    asset_path,
-                    provider,
-                    dl_progress,
-                )
-                .await?
-            else {
+            let Some(target) = signature_target_name(&signature_asset.name).and_then(|name| {
+                Self::resolve_signature_target_asset(release, name, asset_filename)
+            }) else {
                 continue;
             };
-
-            saw_targeted_signature = true;
+            let name = signature_asset.name.to_ascii_lowercase();
+            if name.ends_with(".asc") && matches!(target, SignatureTarget::ReleaseAsset(_)) {
+                continue;
+            }
+            let has_legacy_keys = !trusted_keys.minisign_public_keys.is_empty()
+                || !trusted_keys.cosign_public_keys.is_empty();
+            if !is_gpg_candidate(&name) && !has_legacy_keys {
+                saw_targeted_signature = true;
+                continue;
+            }
 
             if let Some(cb) = progress_callback.as_mut() {
                 cb(PackageProgressEvent::Phase(
@@ -94,43 +101,55 @@ impl<'a> SignatureVerifier<'a> {
                 .download_asset(signature_asset, provider, self.download_cache, dl_progress)
                 .await?;
 
-            let signature_contents = read_utf8_or_utf16(&signature_path)?;
-
-            let name = signature_asset.name.to_ascii_lowercase();
-            let minisign = name.ends_with(".minisig")
-                || (!name.ends_with(".cosign.sig")
-                    && (signature_contents.starts_with("untrusted comment:")
-                        || minisign_verify::Signature::decode(&signature_contents).is_ok()));
-
-            let has_keys = if minisign {
-                !trusted_keys.minisign_public_keys.is_empty()
+            let mut manifest = None;
+            let status = if is_gpg_signature(&signature_path, &name)? {
+                if matches!(target, SignatureTarget::ReleaseAsset(_)) {
+                    continue;
+                }
+                saw_targeted_signature = true;
+                let payload = asset_path.to_path_buf();
+                tokio::task::spawn_blocking(move || verify_gpg_signature(&payload, &signature_path))
+                    .await??
             } else {
-                !trusted_keys.cosign_public_keys.is_empty()
-            };
-
-            if !has_keys {
-                continue;
-            }
-
-            let target_bytes = read_asset_bytes(&target.path)?;
-            let status = if minisign {
-                verify_minisign_signature(
-                    &target_bytes,
-                    &signature_contents,
-                    &trusted_keys.minisign_public_keys,
-                )
-            } else {
-                verify_cosign_signature(
-                    &target_bytes,
-                    &signature_contents,
-                    &trusted_keys.cosign_public_keys,
-                )
+                saw_targeted_signature = true;
+                if !has_legacy_keys {
+                    continue;
+                }
+                let contents = read_utf8_or_utf16(&signature_path)?;
+                let minisign = name.ends_with(".minisig")
+                    || (!name.ends_with(".cosign.sig")
+                        && (contents.starts_with("untrusted comment:")
+                            || minisign_verify::Signature::decode(&contents).is_ok()));
+                if (minisign && trusted_keys.minisign_public_keys.is_empty())
+                    || (!minisign && trusted_keys.cosign_public_keys.is_empty())
+                {
+                    continue;
+                }
+                let bytes = match target {
+                    SignatureTarget::InstallAsset => read_asset_bytes(asset_path)?,
+                    SignatureTarget::ReleaseAsset(manifest) => {
+                        let path = self
+                            .provider_manager
+                            .download_asset(manifest, provider, self.download_cache, dl_progress)
+                            .await?;
+                        read_asset_bytes(&path)?
+                    }
+                };
+                let status = if minisign {
+                    verify_minisign_signature(&bytes, &contents, &trusted_keys.minisign_public_keys)
+                } else {
+                    verify_cosign_signature(&bytes, &contents, &trusted_keys.cosign_public_keys)
+                };
+                if matches!(target, SignatureTarget::ReleaseAsset(_)) {
+                    manifest = Some(bytes);
+                }
+                status
             };
 
             match status {
                 SignatureVerificationStatus::Verified { scheme, key_id, .. } => {
-                    if target.is_manifest {
-                        verify_signed_manifest(asset_path, target_bytes).await?;
+                    if let Some(manifest) = manifest {
+                        verify_signed_manifest(asset_path, manifest).await?;
                     }
 
                     return Ok(SignatureVerificationStatus::Verified {
@@ -153,42 +172,6 @@ impl<'a> SignatureVerifier<'a> {
         }
 
         Ok(SignatureVerificationStatus::NoTrustedKeyMatched)
-    }
-
-    async fn try_resolve_signature_target<F>(
-        &self,
-        release: &Release,
-        signature_asset: &Asset,
-        install_asset_name: &str,
-        install_asset_path: &Path,
-        provider: &Provider,
-        dl_progress: &mut Option<F>,
-    ) -> Result<Option<ResolvedSignatureTarget>>
-    where
-        F: FnMut(u64, u64),
-    {
-        let Some(target_name) = signature_target_name(&signature_asset.name) else {
-            return Ok(None);
-        };
-
-        match Self::resolve_signature_target_asset(release, target_name, install_asset_name) {
-            Some(SignatureTarget::InstallAsset) => Ok(Some(ResolvedSignatureTarget {
-                is_manifest: false,
-                path: install_asset_path.to_path_buf(),
-            })),
-            Some(SignatureTarget::ReleaseAsset(target_asset)) => {
-                let target_path = self
-                    .provider_manager
-                    .download_asset(target_asset, provider, self.download_cache, dl_progress)
-                    .await?;
-
-                Ok(Some(ResolvedSignatureTarget {
-                    is_manifest: true,
-                    path: target_path,
-                }))
-            }
-            None => Ok(None),
-        }
     }
 
     fn resolve_signature_target_asset<'r>(
@@ -461,7 +444,7 @@ mod tests {
                         id: Some("k1".to_string()),
                         key: "RWQx2345invalidbase64".to_string(),
                     }],
-                    cosign_public_keys: Vec::new(),
+                    ..Default::default()
                 },
                 &mut progress,
                 &mut messages,
