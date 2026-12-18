@@ -1,8 +1,28 @@
 # Changelog — upstream-cli
 
-*Generated on 2026-12-11*
+*Generated on 2026-12-18*
 
 _Generated on 2026-12-11_
+
+## 2.30.0 — 2026-12-18
+
+### Changes
+
+- cleanup: remove unused functions/files
+- cleanup: share logic where possible
+- cleanup: remove duplicate temp dir
+- fix: improve subprocess handling
+- fix: timeout for direct http client
+- fix: persist trust mode on install
+- feat: ctrl-c cancelable update checks
+- feat: allowlist for executable formats
+- feat: bound extraction to a reasonable limit
+- feat: cancellable builds for go/dotnet
+- feat: zsync is now cancellable
+- feat: tag glob filtering for monorepos, e.g. 'cli-*'
+- feat: allow upstream to run '<pkg> completions <shell>' to generate completions if missing
+- feat: support openpgp verification
+
 
 ## 2.29.3 — 2026-12-11
 
