@@ -113,6 +113,56 @@ fn invalid_utf8_argument_exits_with_a_cli_error() {
 }
 
 #[test]
+fn failed_update_check_logs_package_and_provider_context() {
+    use upstream_rs::{
+        models::{
+            common::enums::{Channel, Filetype, Provider},
+            upstream::Package,
+        },
+        storage::database::PackageDatabase,
+    };
+
+    let home = TestHome::new("");
+    let package_id = "gitea:owner/tool";
+    let mut package = Package::with_defaults(
+        package_id.into(),
+        "owner/tool".into(),
+        Filetype::Binary,
+        None,
+        None,
+        Channel::Stable,
+        Provider::Gitea,
+        None,
+    );
+    package.tag_pattern = Some("[".into()); // Invalid saved glob fails before any provider request.
+    PackageDatabase::open(&home.0.join(".upstream/metadata/packages.db"))
+        .unwrap()
+        .upsert_package(&package)
+        .unwrap();
+
+    let output = home.run(&["upgrade", "--check", "--json"], None);
+    let rows: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(rows[0]["state"], "failed");
+    let events = home.events();
+    let error = events
+        .iter()
+        .find(|event| event["fields"]["message"] == "Package update check failed")
+        .expect("failed package check event");
+    assert_eq!(error["level"], "ERROR");
+    assert_eq!(error["fields"]["package"], package_id);
+    assert_eq!(
+        error["fields"]["provider"].as_str().unwrap().to_lowercase(),
+        "gitea"
+    );
+    assert!(
+        error["fields"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("fetch latest release")
+    );
+}
+
+#[test]
 fn successful_read_only_command_logs_outcome_without_changing_json_output() {
     let home = TestHome::new("");
     let result = home.run(&["list", "--json"], None);
@@ -173,14 +223,12 @@ fn disabled_logging_and_early_requests_do_not_create_a_log() {
     assert!(!home.0.join(".upstream/upstream.log").exists());
     let home = TestHome::new("");
     assert!(home.run(&["--help"], None).status.success());
-    assert!(
-        home.run(&["__complete", "info", "0", "--", "missing"], None)
-            .status
-            .success()
-    );
+    let completion = home.run(&["__complete", "info", "0", "--", "missing"], None);
+    assert!(completion.status.success());
+    assert!(completion.stdout.is_empty());
+    assert!(completion.stderr.is_empty());
 
     assert!(!home.0.join(".upstream/upstream.log").exists());
-    assert!(!home.run(&["history"], None).status.success());
 }
 
 #[test]

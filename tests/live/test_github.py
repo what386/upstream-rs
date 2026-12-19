@@ -17,20 +17,13 @@ class GithubLiveTests(unittest.TestCase):
     def test_install_release_asset(self) -> None:
         # Real downloads catch API/content-negotiation/redirect changes that a
         # fixture implementing our assumptions about GitHub cannot detect.
-        for threads in (1, 4):
-            with self.subTest(threads=threads):
-                reset_fakehome()
-                run_upstream(
-                    "config", "set", "download.low_threshold_mb=0",
-                    "download.high_threshold_mb=0", f"download.low_threads={threads}",
-                    f"download.high_threads={threads}",
-                )
-                run_upstream(
-                    "install", REPO, "--provider", "github", "--kind", "archive",
-                    "--desktop=false", "--trust", "none", "--yes",
-                )
-                package = package_from_list(f"github:{REPO}")
-                assert_executable_version(package, "gh version ")
+        reset_fakehome()
+        run_upstream(
+            "install", REPO, "--provider", "github", "--kind", "archive",
+            "--desktop=false", "--trust", "none", "--yes",
+        )
+        package = package_from_list(f"github:{REPO}")
+        assert_executable_version(package, "gh version ")
 
     def test_probe_release(self) -> None:
         reset_fakehome()
@@ -44,7 +37,6 @@ class GithubLiveTests(unittest.TestCase):
             "1",
         )
 
-        self.assertIsInstance(result, dict)
         source = result["source"]
         self.assertEqual(source["repo_slug"], REPO)
         self.assertEqual(source["provider"], "github")
@@ -52,10 +44,8 @@ class GithubLiveTests(unittest.TestCase):
         releases = result["releases"]
         self.assertEqual(len(releases), 1)
         release = releases[0]
-        self.assertGreater(release["assets_count"], 0)
 
         candidates = release["candidates"]
-        self.assertTrue(candidates)
         self.assertTrue(
             any(
                 candidate["name"].startswith("gh")

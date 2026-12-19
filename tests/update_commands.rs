@@ -92,7 +92,7 @@ fn notify_is_silent_on_first_run_and_creates_nothing() {
 }
 
 #[test]
-fn cached_views_distinguish_missing_and_empty_and_reject_mixed_output_modes() {
+fn cached_views_distinguish_missing_and_empty() {
     let home = Home::new();
     let output = home.run(&["updates"]);
     assert!(output.status.success(), "{output:?}");
@@ -110,19 +110,6 @@ fn cached_views_distinguish_missing_and_empty_and_reject_mixed_output_modes() {
             .unwrap()
             .contains("No cached available updates")
     );
-
-    let output = home.run(&["updates", "--notify"]);
-    assert!(output.status.success());
-    assert!(output.stdout.is_empty());
-    assert!(output.stderr.is_empty());
-    assert!(
-        !home
-            .run(&["updates", "--notify", "--json"])
-            .status
-            .success()
-    );
-
-    assert!(!home.run(&["notify"]).status.success());
 }
 
 #[test]

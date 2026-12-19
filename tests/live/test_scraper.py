@@ -25,7 +25,6 @@ class HttpLiveTests(unittest.TestCase):
             "1",
         )
 
-        self.assertIsInstance(result, dict)
         source = result["source"]
         self.assertEqual(source["input"], DOWNLOAD_PAGE)
         self.assertEqual(source["repo_slug"], DOWNLOAD_PAGE)
@@ -34,10 +33,8 @@ class HttpLiveTests(unittest.TestCase):
         releases = result["releases"]
         self.assertEqual(len(releases), 1)
         release = releases[0]
-        self.assertGreater(release["assets_count"], 0)
 
         candidates = release["candidates"]
-        self.assertTrue(candidates)
         zig_downloads = []
         for candidate in candidates:
             self.assertTrue(

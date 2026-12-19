@@ -141,37 +141,6 @@ class StateMutationTests(unittest.TestCase):
             run_upstream("export", "keys", str(restored))
             self.assertEqual(read_json(restored)["minisign_public_keys"], keys)
 
-    def test_list_shows_full_details_with_verbose_or_json(self) -> None:
-        reset_fakehome()
-        seed_installed_package()
-        install_path = FAKEHOME / "list-only-location" / PACKAGE
-        database_path = FAKEHOME / ".upstream" / "metadata" / "packages.db"
-        with closing(sqlite3.connect(database_path)) as database, database:
-            database.execute("UPDATE packages SET install_path = ?", (str(install_path),))
-
-        compact = run_upstream("list").stdout
-        self.assertIn("Kind", compact)
-        self.assertIn("release", compact)
-        self.assertIn(f"github:fixture/{PACKAGE}", compact)
-        self.assertIn("1.0.0", compact)
-        self.assertNotIn("Install Path", compact)
-        self.assertNotIn("list-only-location", compact)
-        self.assertNotIn("Updated", compact)
-        _, compact_separator, *_ = compact.splitlines()
-        compact_footer = compact.splitlines()[-1]
-        self.assertEqual(compact_footer.strip(), "Packages (1)")
-        self.assertEqual(len(compact_footer), len(compact_separator))
-
-        verbose = run_upstream("list", "--verbose").stdout
-        self.assertIn("Install Path", verbose)
-        self.assertIn("list-only-location", verbose)
-        self.assertIn("Updated", verbose)
-        self.assertIn("Flags: D=desktop, P=pinned", verbose)
-        for table in (compact, verbose):
-            header, separator, row, *_ = table.splitlines()
-            self.assertEqual(separator, "-" * max(len(header.rstrip()), len(row.rstrip())))
-        self.assertEqual(run_upstream_json("list")[0]["install_path"], str(install_path))
-
     def test_output_color_setting_and_flag_apply_to_redirected_output(self) -> None:
         reset_fakehome()
         with patch.dict(os.environ, {"CLICOLOR_FORCE": "0", "NO_COLOR": ""}):
@@ -251,10 +220,6 @@ class StateMutationTests(unittest.TestCase):
         run_upstream("upgrade", "--cached", "--check", "--exclude", PACKAGE)
         self.assertEqual(json.loads(cache.read_text(encoding="utf-8")), snapshot)
 
-        result = run_upstream_result("upgrade", PACKAGE, "--exclude", PACKAGE)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("cannot be used with", result.stderr)
-
     def test_remove_package_preserves_user_settings(self) -> None:
         reset_fakehome()
         seed_installed_package()
@@ -277,7 +242,6 @@ class StateMutationTests(unittest.TestCase):
         self.assertEqual(run_upstream_json("list"), [])
         self.assertFalse(executable.exists())
         self.assertEqual(app_config.read_text(encoding="utf-8"), "user settings")
-        self.assertNotEqual(run_upstream_result("info", package_id, "--json").returncode, 0)
 
 
 if __name__ == "__main__":

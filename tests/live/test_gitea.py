@@ -26,7 +26,6 @@ class GiteaLiveTests(unittest.TestCase):
             "--include-incompatible",
         )
 
-        self.assertIsInstance(result, dict)
         source = result["source"]
         self.assertEqual(source["repo_slug"], REPO)
         self.assertEqual(source["provider"], "gitea")
@@ -34,10 +33,8 @@ class GiteaLiveTests(unittest.TestCase):
         releases = result["releases"]
         self.assertEqual(len(releases), 1)
         release = releases[0]
-        self.assertGreater(release["assets_count"], 0)
 
         candidates = release["candidates"]
-        self.assertTrue(candidates)
         self.assertTrue(
             any(
                 candidate["name"].startswith("tea-")

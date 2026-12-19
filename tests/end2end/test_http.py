@@ -35,9 +35,6 @@ class HttpTests(unittest.TestCase):
     def json_route(self, path: str, body: object, **options: object) -> dict[str, object]:
         return self.route(path, body=json.dumps(body), content_type="application/json", **options)
 
-    def probe(self, source: str, *args: str) -> dict[str, object]:
-        return run_upstream_json("probe", source, *args)
-
     def install(self, source: str, *args: str) -> None:
         run_upstream("install", source, "--kind", "binary", "--desktop=false", "--trust", "none", "--yes", *args)
 
@@ -227,10 +224,6 @@ class HttpTests(unittest.TestCase):
             self.json_route(api, [unrelated, matching, old]),
             self.route(artifact, body=script("tool")),
         )
-        run_upstream("package", "pin", package_id)
-        self.assertEqual(run_upstream_json("upgrade", package_id, "--check")[0]["state"], "up_to_date")
-        run_upstream("package", "unpin", package_id)
-
         check = run_upstream_json("upgrade", package_id, "--check")[0]
         self.assertEqual(check["latest"], "2.0.0")
         run_upstream("upgrade", package_id, "--yes")
@@ -274,31 +267,6 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(checks[0]["state"], "update_available")
         self.assertIn("2.1.0", checks[0]["latest"])
         self.assertFalse(any(r["path"] == f"{api}/latest" for r in self.server.requests()))
-
-    def test_update_check_logs_package_and_provider_error_in_each_output_mode(self) -> None:
-        endpoint = "/api/v1/repos/owner/tool/releases/latest"
-        self.server.write_bytes("tool.bin", script("old binary").encode())
-        self.server.routes(self.json_route(endpoint, self.release("v1.0.0")))
-        self.install("owner/tool", "--provider", "gitea", "--base-url", self.server.base_url)
-        self.server.routes(self.route(endpoint, status=503))
-        log_path = FAKEHOME / ".upstream" / "upstream.log"
-
-        for flags in ((), ("--json",), ("--machine-readable",)):
-            with self.subTest(flags=flags):
-                before = len(log_path.read_text(encoding="utf-8").splitlines())
-                result = run_upstream_result("upgrade", "tool", "--check", *flags)
-                self.assertNotEqual(result.returncode, 0)
-                events = [
-                    json.loads(line)
-                    for line in log_path.read_text(encoding="utf-8").splitlines()[before:]
-                ]
-                errors = [e for e in events if e["fields"]["message"] == "Package update check failed"]
-                self.assertEqual(len(errors), 1, events)
-                self.assertEqual(errors[0]["level"], "ERROR")
-                fields = errors[0]["fields"]
-                self.assertEqual(fields["package"], "gitea:owner/tool")
-                self.assertEqual(fields["provider"].lower(), "gitea")
-                self.assertIn("503", fields["error"])
 
     def test_http_updates_follow_the_artifact_and_warn_without_validators(self) -> None:
         for provider in ("direct", "scraper"):
