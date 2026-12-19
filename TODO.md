@@ -16,3 +16,7 @@
       @created 2026-12-19 01:21
       @completed 2026-12-19 01:21
 
+- [x] feat: code 130 on interrupt
+      @created 2026-12-19 14:42
+      @completed 2026-12-19 14:42
+
