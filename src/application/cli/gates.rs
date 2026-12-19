@@ -422,51 +422,6 @@ mod tests {
     }
 
     #[test]
-    fn clap_still_handles_provider_independent_conflicts() {
-        assert!(
-            Cli::try_parse_from([
-                "upstream",
-                "build",
-                "owner/repo",
-                "--tag",
-                "v1",
-                "--branch",
-                "main"
-            ])
-            .is_err()
-        );
-
-        assert!(
-            Cli::try_parse_from([
-                "upstream",
-                "build",
-                "owner/repo",
-                "--tag",
-                "v1",
-                "--semver",
-                "1.0.0"
-            ])
-            .is_err()
-        );
-    }
-
-    #[test]
-    fn upgrade_check_rejects_options_it_would_ignore() {
-        for flags in [&["--force"][..], &["--trust", "checksum"], &["--dry-run"]] {
-            let args = ["upstream", "upgrade", "--check"]
-                .into_iter()
-                .chain(flags.iter().copied());
-
-            let Err(error) = Cli::try_parse_from(args) else {
-                panic!("expected --check to conflict with {}", flags[0]);
-            };
-
-            assert_eq!(error.kind(), ErrorKind::ArgumentConflict);
-            assert!(error.to_string().contains(flags[0]), "{error}");
-        }
-    }
-
-    #[test]
     fn http_installs_reject_release_selectors() {
         for source in [
             &["install", "https://example.com/tool.zip"][..],

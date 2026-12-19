@@ -911,32 +911,25 @@ mod tests {
             body: String::new(),
             is_draft: false,
             is_prerelease: false,
-            assets: vec![
-                Asset::new(
-                    "https://example.invalid/tool.tar.gz".to_string(),
-                    1,
-                    "tool.tar.gz".to_string(),
-                    1234,
-                    Timestamp::now(),
-                ),
-                Asset::new(
-                    "https://example.invalid/tool".to_string(),
-                    2,
-                    "tool".to_string(),
-                    5678,
-                    Timestamp::now(),
-                ),
-            ],
+            assets: vec![Asset::new(
+                "https://example.invalid/tool.bin".to_string(),
+                1,
+                "tool.bin".to_string(),
+                5678,
+                Timestamp::now(),
+            )],
             version: Version::new(1, 2, 3, false),
             published_at: Timestamp::now(),
         }];
 
+        assert!(
+            build_probe_asset_choices(&releases, &provider_manager, &package, false).is_empty()
+        );
         let choices = build_probe_asset_choices(&releases, &provider_manager, &package, true);
         let table = ProbeAssetChoiceTable::from_choices(&choices);
 
-        assert_eq!(choices.len(), 2);
-        assert!(table.rows[0].contains("tool.tar.gz"));
-        assert!(table.rows[1].contains("tool"));
+        assert_eq!(choices.len(), 1);
+        assert!(table.rows[0].contains("tool.bin"));
     }
 
     #[test]

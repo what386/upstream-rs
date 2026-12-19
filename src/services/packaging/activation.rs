@@ -1876,10 +1876,11 @@ mod tests {
             .expect("open package database");
 
         let updated = PackageActivator::new(&paths)
-            .install_new(
+            .install_new_with_settings(
                 &mut database,
                 PreparedInstall::new(package, workspace),
                 None,
+                Some(crate::models::common::enums::TrustMode::None),
                 &mut None::<fn(&str)>,
                 &mut None::<fn(crate::services::packaging::PackageProgressEvent)>,
             )
@@ -1894,11 +1895,13 @@ mod tests {
             b"new binary"
         );
 
-        assert!(
+        assert_eq!(
             database
-                .get_package("tool")
-                .expect("read package")
-                .is_some()
+                .get_package_settings("tool")
+                .unwrap()
+                .unwrap()
+                .trust_mode,
+            Some(crate::models::common::enums::TrustMode::None)
         );
 
         let runtime_name = if cfg!(windows) { "tool.exe" } else { "tool" };
@@ -2049,10 +2052,19 @@ mod tests {
 
         let mut database = PackageDatabase::open(&paths.metadata.packages_database_file)
             .expect("open package database");
+        let mut settings = crate::storage::database::PackageSettings::new(&previous.id);
+        settings.trust_mode = Some(crate::models::common::enums::TrustMode::None);
+        database
+            .upsert_package_with_settings(&previous, &settings)
+            .expect("store previous package settings");
 
         PackageActivator::new(&paths)
             .persist(&mut database, updated)
             .expect("persist replacement");
+        assert_eq!(
+            database.get_package_settings(&previous.id).unwrap(),
+            Some(settings)
+        );
         assert!(!old_icon.exists());
 
         assert!(

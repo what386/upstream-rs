@@ -193,6 +193,32 @@ struct TableLayout<'a> {
     column_starts: &'a [usize],
 }
 
+impl<'a> TableLayout<'a> {
+    fn new(
+        header: &str,
+        footer_right: &'a str,
+        text: &str,
+        verbose: bool,
+        column_starts: &'a [usize],
+    ) -> Self {
+        let width = header
+            .lines()
+            .chain(text.lines())
+            .map(|line| measure_text_width(line.trim_end()))
+            .max()
+            .unwrap_or_default();
+
+        Self {
+            footer: TableFooter {
+                metadata: footer_right,
+                compact_width: (!verbose).then_some(width),
+            },
+            width,
+            column_starts,
+        }
+    }
+}
+
 /// Page a table whose column starts are sorted offsets in terminal cells.
 pub fn page_table(
     header: &str,
@@ -201,23 +227,15 @@ pub fn page_table(
     verbose: bool,
     column_starts: &[usize],
 ) -> Result<()> {
-    let table_width = header
-        .lines()
-        .chain(text.lines())
-        .map(|line| measure_text_width(line.trim_end()))
-        .max()
-        .unwrap_or_default();
-
     page_text_with_header(
         Some(header),
-        Some(TableLayout {
-            footer: TableFooter {
-                metadata: footer_right,
-                compact_width: (!verbose).then_some(table_width),
-            },
-            width: table_width,
+        Some(TableLayout::new(
+            header,
+            footer_right,
+            text,
+            verbose,
             column_starts,
-        }),
+        )),
         text,
         0..usize::MAX,
     )
@@ -549,8 +567,8 @@ fn action_for_key(key: Key) -> PagerAction {
 #[cfg(test)]
 mod tests {
     use super::{
-        PagerAction, PagerState, action_for_key, footer_line, footer_text, horizontal_window,
-        max_content_width, page_text, visible_lines,
+        PagerAction, PagerState, TableLayout, action_for_key, footer_line, footer_text,
+        horizontal_window, max_content_width, page_text, visible_lines,
     };
     use console::Key;
 
@@ -656,6 +674,20 @@ mod tests {
         let footer = footer_line("-- 1-5/12 --", Some("Packages (12)"), 40);
         assert_eq!(footer.chars().count(), 40);
         assert!(footer.ends_with("Packages (12)"));
+    }
+
+    #[test]
+    fn compact_table_separator_and_footer_use_content_width() {
+        let table = TableLayout::new(
+            "ID  Name      ",
+            "Packages (1)",
+            "a   tool.exe  \n",
+            false,
+            &[0, 4],
+        );
+        assert_eq!(table.width, 12);
+        assert_eq!(table.footer.width(80), table.width);
+        assert_eq!(table.footer.width(8), 8);
     }
 
     #[test]

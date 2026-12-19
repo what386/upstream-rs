@@ -798,25 +798,20 @@ async fn run_check(
         let rows = package_upgrade.check_detailed(names, &mut |_| {}).await?;
 
         persist_check_cache(paths, &rows)?;
-        let failed = check_failure_count(&rows);
+        let result = ensure_checks_succeeded(&rows);
         println!("{}", serde_json::to_string_pretty(&json_check_rows(rows))?);
-        if failed > 0 {
-            anyhow::bail!("{failed} update check(s) failed");
-        }
+        result
     } else if machine_readable {
         let rows = package_upgrade.check_detailed(names, &mut |_| {}).await?;
 
         persist_check_cache(paths, &rows)?;
-        let failed = check_failure_count(&rows);
         for row in &rows {
             if let UpdateCheckStatus::UpdateAvailable { current, latest } = &row.status {
                 println!("{} {current} {latest}", row.name);
             }
         }
 
-        if failed > 0 {
-            anyhow::bail!("{failed} update check(s) failed");
-        }
+        ensure_checks_succeeded(&rows)
     } else {
         let check_pb = new_check_progress_bar();
         let mut checking_callback = |name: &str| {
@@ -848,10 +843,14 @@ async fn run_check(
         persist_check_cache(paths, &rows)?;
         apply_preview_failures(&mut rows, preview.failures);
         render_check_table(&rows, &preview.rows);
-        let failed = check_failure_count(&rows);
-        if failed > 0 {
-            anyhow::bail!("{failed} update check(s) failed");
-        }
+        ensure_checks_succeeded(&rows)
+    }
+}
+
+fn ensure_checks_succeeded(rows: &[UpdateCheckRow]) -> Result<()> {
+    let failed = check_failure_count(rows);
+    if failed > 0 {
+        anyhow::bail!("{failed} update check(s) failed");
     }
 
     Ok(())
@@ -1029,8 +1028,8 @@ async fn run_dry_run(
 #[cfg(test)]
 mod tests {
     use super::{
-        CheckTableLayout, UpgradePromptAction, json_check_rows, render_upgrade_progress_row,
-        upgrade_prompt_action_from_input,
+        CheckTableLayout, UpgradePromptAction, apply_preview_failures, ensure_checks_succeeded,
+        json_check_rows, render_upgrade_progress_row, upgrade_prompt_action_from_input,
     };
     use crate::application::operations::upgrade_op::{UpdateCheckRow, UpdateCheckStatus};
     use crate::models::common::enums::{Channel, Provider};
@@ -1144,6 +1143,33 @@ mod tests {
         }
 
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn failed_checks_are_errors_even_when_other_updates_are_available() {
+        let available = |name: &str| UpdateCheckRow {
+            name: name.into(),
+            channel: Some(Channel::Stable),
+            provider: Some(Provider::Github),
+            status: UpdateCheckStatus::UpdateAvailable {
+                current: "1.0.0".into(),
+                latest: "2.0.0".into(),
+            },
+        };
+        let mut rows = vec![available("working"), available("broken")];
+        ensure_checks_succeeded(&rows).unwrap();
+
+        apply_preview_failures(
+            &mut rows,
+            vec![("broken".into(), "no compatible asset".into())],
+        );
+        assert_eq!(
+            ensure_checks_succeeded(&rows).unwrap_err().to_string(),
+            "1 update check(s) failed"
+        );
+
+        rows[1].status = UpdateCheckStatus::NotInstalled;
+        assert!(ensure_checks_succeeded(&rows).is_err());
     }
 
     #[test]

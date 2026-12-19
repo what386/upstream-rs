@@ -425,6 +425,25 @@ mod tests {
     }
 
     #[test]
+    fn only_verbose_tables_show_install_details() {
+        let mut package = package("tool");
+        package.install_path = Some(PathBuf::from("/list-only-location/tool"));
+
+        let packages = [package];
+        let (compact_header, compact, _) = format_package_table(&packages, false, 80);
+        assert!(compact_header.contains("Kind"));
+        assert!(compact.contains("release"));
+        assert!(!compact_header.contains("Updated"));
+        assert!(!compact_header.contains("Install Path"));
+        assert!(!compact.contains("list-only-location"));
+
+        let (verbose_header, verbose, _) = format_package_table(&packages, true, 80);
+        assert!(verbose_header.contains("Updated"));
+        assert!(verbose_header.contains("Install Path"));
+        assert!(verbose.contains("list-only-location"));
+    }
+
+    #[test]
     fn package_list_filter_keeps_substring_matches() {
         let packages = vec![package("codex"), package("ripgrep"), package("vscode")];
         let filtered = filter_packages_by_name(packages, Some("code")).expect("substring matches");
