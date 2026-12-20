@@ -1,7 +1,7 @@
 # TODO — upstream-cli
 
 @created: 2026-01-31
-@modified: 2026-12-19
+@modified: 2026-12-20
 
 
 ## Tasks
@@ -19,4 +19,8 @@
 - [x] feat: code 130 on interrupt
       @created 2026-12-19 14:42
       @completed 2026-12-19 14:42
+
+- [x] feat: --quiet flag
+      @created 2026-12-20 15:22
+      @completed 2026-12-20 15:22
 
