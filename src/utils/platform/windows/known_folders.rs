@@ -1,12 +1,11 @@
 use anyhow::{Result, anyhow};
 use std::{ffi::OsString, os::windows::ffi::OsStringExt, path::PathBuf, ptr, slice};
-use winapi::{
-    shared::guiddef::GUID,
-    um::{
-        combaseapi::CoTaskMemFree,
-        knownfolders::FOLDERID_Programs,
-        shlobj::{KF_FLAG_DONT_VERIFY, SHGetKnownFolderPath},
+use windows_sys::{
+    Win32::{
+        System::Com::CoTaskMemFree,
+        UI::Shell::{FOLDERID_Programs, KF_FLAG_DONT_VERIFY, SHGetKnownFolderPath},
     },
+    core::GUID,
 };
 
 pub fn programs_dir() -> Result<PathBuf> {
@@ -18,8 +17,14 @@ fn known_folder(id: &GUID) -> Result<PathBuf> {
     // SAFETY: id and raw_path are valid pointers for the duration of the call.
     // A null token selects the current user. DONT_VERIFY permits the caller to
     // create the resolved directory later without assuming its default location.
-    let status =
-        unsafe { SHGetKnownFolderPath(id, KF_FLAG_DONT_VERIFY, ptr::null_mut(), &mut raw_path) };
+    let status = unsafe {
+        SHGetKnownFolderPath(
+            id,
+            KF_FLAG_DONT_VERIFY as u32,
+            ptr::null_mut(),
+            &mut raw_path,
+        )
+    };
 
     let result = if status < 0 || raw_path.is_null() {
         Err(anyhow!(
@@ -61,13 +66,6 @@ mod tests {
 
     #[test]
     fn unknown_folder_returns_an_error() {
-        let unknown = GUID {
-            Data1: 0,
-            Data2: 0,
-            Data3: 0,
-            Data4: [0; 8],
-        };
-
-        assert!(known_folder(&unknown).is_err());
+        assert!(known_folder(&GUID::default()).is_err());
     }
 }

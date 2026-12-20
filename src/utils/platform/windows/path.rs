@@ -1,13 +1,10 @@
 use anyhow::{Context, Result, bail};
 use std::{ffi::OsStr, io, os::windows::ffi::OsStrExt, ptr};
-use winapi::{
-    shared::minwindef::FALSE,
-    um::{
-        handleapi::CloseHandle,
-        synchapi::{CreateMutexW, ReleaseMutex, WaitForSingleObject},
-        winbase::{INFINITE, WAIT_FAILED},
-        winnt::HANDLE,
-        winuser::{HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE},
+use windows_sys::Win32::{
+    Foundation::{CloseHandle, FALSE, HANDLE, WAIT_FAILED},
+    System::Threading::{CreateMutexW, INFINITE, ReleaseMutex, WaitForSingleObject},
+    UI::WindowsAndMessaging::{
+        HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
     },
 };
 use winreg::{
@@ -238,7 +235,7 @@ impl NamedMutex {
             .chain(Some(0))
             .collect::<Vec<_>>();
 
-        let handle = unsafe { CreateMutexW(ptr::null_mut(), FALSE, name.as_ptr()) };
+        let handle = unsafe { CreateMutexW(ptr::null(), FALSE, name.as_ptr()) };
         if handle.is_null() {
             return Err(io::Error::last_os_error()).context("Failed to create PATH writer mutex");
         }

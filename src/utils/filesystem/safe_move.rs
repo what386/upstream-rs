@@ -53,7 +53,7 @@ fn rename_with_retry(src: &Path, dst: &Path) -> io::Result<()> {
 
 #[cfg(windows)]
 fn is_retryable_windows_rename(error: &io::Error) -> bool {
-    use winapi::shared::winerror::{
+    use windows_sys::Win32::Foundation::{
         ERROR_ACCESS_DENIED, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION,
     };
 
@@ -315,7 +315,7 @@ mod tests {
     #[test]
     fn windows_retryable_rename_errors_are_limited_to_lock_failures() {
         use super::is_retryable_windows_rename;
-        use winapi::shared::winerror::{
+        use windows_sys::Win32::Foundation::{
             ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_LOCK_VIOLATION,
             ERROR_SHARING_VIOLATION,
         };

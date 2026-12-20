@@ -134,16 +134,18 @@ fn kill_zero_exists(pid: u32) -> bool {
 #[cfg(windows)]
 fn probe_process_windows(pid: u32) -> ProcessProbe {
     use std::mem::MaybeUninit;
-    use winapi::shared::minwindef::{DWORD, FALSE, FILETIME};
-    use winapi::shared::winerror::{ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER};
-    use winapi::um::errhandlingapi::GetLastError;
-    use winapi::um::handleapi::CloseHandle;
-    use winapi::um::minwinbase::STILL_ACTIVE;
-    use winapi::um::processthreadsapi::{GetExitCodeProcess, GetProcessTimes, OpenProcess};
-    use winapi::um::winnt::PROCESS_QUERY_LIMITED_INFORMATION;
+    use windows_sys::Win32::{
+        Foundation::{
+            CloseHandle, ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, FALSE, FILETIME,
+            GetLastError, STILL_ACTIVE,
+        },
+        System::Threading::{
+            GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        },
+    };
 
     unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid as DWORD);
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
         if handle.is_null() {
             let err = GetLastError();
             return match err {
@@ -162,8 +164,8 @@ fn probe_process_windows(pid: u32) -> ProcessProbe {
             };
         }
 
-        let mut exit_code: DWORD = 0;
-        if GetExitCodeProcess(handle, &mut exit_code as *mut DWORD) == 0 {
+        let mut exit_code = 0;
+        if GetExitCodeProcess(handle, &mut exit_code) == 0 {
             CloseHandle(handle);
             return ProcessProbe {
                 exists: true,
@@ -171,7 +173,7 @@ fn probe_process_windows(pid: u32) -> ProcessProbe {
             };
         }
 
-        if exit_code != STILL_ACTIVE {
+        if exit_code != STILL_ACTIVE as u32 {
             CloseHandle(handle);
             return ProcessProbe {
                 exists: false,
