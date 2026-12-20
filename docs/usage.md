@@ -97,8 +97,8 @@ commands. Use `upstream hooks check` to check the setup or `upstream hooks clean
 to remove the shell hooks. Installed packages are kept.
 
 Bundled shell completions are installed automatically if available.
-To let Upstream run packages to generate missing completions,
-enable `integration.generate_shell_completions`
+To let Upstream run packages to generate missing completions for
+command line programs, enable `integration.generate_shell_completions`.
 On Linux, bundled systemd user units are also installed; enable
 and start them yourself with `systemctl --user` when wanted.
 These features can be toggled in [configuration](config.md).
