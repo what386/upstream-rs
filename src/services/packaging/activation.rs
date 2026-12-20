@@ -146,6 +146,7 @@ impl PreparedInstall {
         if self.workspace.integration.shell_completions
             && self.workspace.integration.generate_shell_completions
             && let Some(executable) = self.package.primary_executable()
+            && !DesktopManager::should_auto_integrate(&self.package)
             && let Err(error) = CompletionManager::with_paths(self.workspace.completions())
                 .generate_missing(executable, self.workspace.root(), message_callback)
                 .await
@@ -1762,6 +1763,12 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn archive_desktop_detection_and_force_override() {
+        use std::os::unix::fs::PermissionsExt;
+
+        use crate::{
+            services::integration::CompletionManager, storage::system::config::ConfigStorage,
+        };
+
         for (terminal, forced, expected) in [
             (false, None, true),
             (true, None, false),
@@ -1775,10 +1782,20 @@ mod tests {
 
             let paths = test_support::upstream_paths(&root);
             fs::create_dir_all(&paths.state.symlinks_dir).unwrap();
+            ConfigStorage::new(&paths.config.config_file)
+                .unwrap()
+                .try_set_value("integration.generate_shell_completions", "true")
+                .unwrap();
             let workspace = InstallWorkspace::new(&paths, "tool").unwrap();
             let staged = workspace.archives_dir.join("tool");
             fs::create_dir_all(&staged).unwrap();
-            fs::write(staged.join("tool"), b"binary").unwrap();
+            let executable = staged.join("tool");
+            fs::write(
+                &executable,
+                b"#!/bin/sh\n[ \"$1\" != --help ] || touch help-probed\n",
+            )
+            .unwrap();
+            fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
             fs::write(staged.join("icon.png"), b"icon").unwrap();
             fs::write(staged.join("tool.desktop"), format!("[Desktop Entry]\nType=Application\nExec=tool\nTerminal={terminal}\nIcon=icon.png\n")).unwrap();
             let mut package = Package::with_defaults(
@@ -1814,6 +1831,10 @@ mod tests {
             let launcher = paths.integration.xdg_applications_dir.join("tool.desktop");
             assert_eq!(launcher.exists(), expected);
             assert_eq!(installed.icon_path.is_some(), expected);
+            assert_eq!(
+                installed.install_path.unwrap().join("help-probed").exists(),
+                terminal && !CompletionManager::installed_shells().is_empty(),
+            );
             if expected {
                 let content = fs::read_to_string(launcher).unwrap();
                 assert!(content.contains(&format!(
