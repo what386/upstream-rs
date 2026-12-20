@@ -84,13 +84,11 @@ zip = { version = "9.10", default-features = false, features = [
 zstd = "0.14.5"
 
 # Checksum / signature
+base64 = "0.23.1"
 minisign-verify = "0.3.2"
 p256 = { version = "0.14.0", features = ["ecdsa", "pem", "pkcs8"] }
 sha2 = "0.11"
 blake3 = "1"
-sigstore = { version = "0.16.0", default-features = false, features = [
-    "rustls-tls",
-] }
 
 # Filesystem
 dirs = "7.0"
@@ -144,7 +142,6 @@ winreg = "0.56"
 
 
 [dev-dependencies]
-base64 = "0.23.1"
 # Tests also create 7z fixtures, so they enable compression support.
 sevenz-rust2 = { version = "0.28.0", default-features = false, features = [
     "util",
