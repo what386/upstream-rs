@@ -25,7 +25,12 @@ pub fn status_cell(status: Status) -> StyledObject<String> {
 }
 
 pub fn status_line(status: Status, subject: impl fmt::Display, detail: impl fmt::Display) {
-    println!("{}", status_line_text(status, subject, detail));
+    let line = status_line_text(status, subject, detail);
+    if status == Status::Ok {
+        super::println(line);
+    } else {
+        println!("{line}");
+    }
 }
 
 pub fn status_line_text(

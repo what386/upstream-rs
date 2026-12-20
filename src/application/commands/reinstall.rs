@@ -176,13 +176,17 @@ pub async fn run(
         })
         .collect::<Vec<_>>();
 
-    output::print_transaction_table(&transaction_rows, &impact, "Net disk change:");
+    if output::show_confirmation_details() {
+        output::print_transaction_table(&transaction_rows, &impact, "Net disk change:");
+    }
     output::confirm_or_cancel(format!("Reinstall {} package(s)?", names.len()), true)?;
 
     let mut reinstalled = 0_u32;
     let mut failed = 0_u32;
     let pb = ProgressBar::new_spinner();
-    pb.set_draw_target(ProgressDrawTarget::stderr_with_hz(10));
+    pb.set_draw_target(output::progress_target(ProgressDrawTarget::stderr_with_hz(
+        10,
+    )));
     pb.set_style(ProgressStyle::with_template("{spinner:.green} {msg}")?);
     pb.enable_steady_tick(Duration::from_millis(120));
     pb.set_message("Reinstalling packages ...");
@@ -207,6 +211,12 @@ pub async fn run(
         let mut progress_callback = Some(move |event: PackageProgressEvent| {
             if let PackageProgressEvent::Notice(message) = event {
                 progress_pb.suspend(|| eprintln!("{message}"));
+                return;
+            }
+            if output::is_quiet() {
+                if let PackageProgressEvent::Warning(message) = event {
+                    eprintln!("{message}");
+                }
                 return;
             }
 
@@ -258,12 +268,15 @@ pub async fn run(
             continue;
         }
 
-        completion_lines.push(output::status_line_text_with_width(
+        let line = output::status_line_text_with_width(
             Status::Ok,
             name,
             "reinstalled",
             completion_subject_width,
-        ));
+        );
+        if !output::is_quiet() {
+            completion_lines.push(line);
+        }
         reinstalled += 1;
     }
 
@@ -274,10 +287,9 @@ pub async fn run(
 
     if names.len() == 1 {
         if failed == 0 {
-            println!(
-                "{}",
-                output::success("Reinstall complete: 1 reinstalled, 0 failed.")
-            );
+            output::println(output::success(
+                "Reinstall complete: 1 reinstalled, 0 failed.",
+            ));
 
             return Ok(());
         }
@@ -302,13 +314,10 @@ pub async fn run(
             ))
         );
     } else {
-        println!(
-            "{}",
-            output::success(format!(
-                "Reinstall complete: {} reinstalled, 0 failed.",
-                reinstalled
-            ))
-        );
+        output::println(output::success(format!(
+            "Reinstall complete: {} reinstalled, 0 failed.",
+            reinstalled
+        )));
     }
 
     if failed > 0 {

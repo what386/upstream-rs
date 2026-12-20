@@ -1,7 +1,8 @@
 use crate::routines::build::{
     BuildProfile,
-    profiles::{BuildProfileHandler, emit_line_callback, run_command_with_line_callback},
+    profiles::{BuildProfileHandler, emit_line_callback},
 };
+use crate::utils::subprocess::run_command_with_filtered_stderr;
 use anyhow::{Context, Result, ensure};
 use std::{
     collections::HashSet,
@@ -10,6 +11,14 @@ use std::{
 };
 
 pub struct RustProfile;
+
+fn keep_cargo_stderr(line: &str) -> bool {
+    // Cargo sends progress messages to stderr for some reason
+    !matches!(
+        console::strip_ansi_codes(line).split_whitespace().next(),
+        Some("Compiling" | "Downloading" | "Downloaded" | "Finished" | "Locking" | "Updating")
+    )
+}
 
 impl RustProfile {
     fn default_packages(
@@ -44,10 +53,11 @@ impl RustProfile {
             }
         };
 
-        let status = run_command_with_line_callback(
+        let status = run_command_with_filtered_stderr(
             &mut command,
             "Failed to run cargo metadata; is Cargo installed?",
             &mut Some(&mut capture),
+            keep_cargo_stderr,
         )?;
 
         ensure!(status.success(), "Cargo metadata failed");
@@ -140,17 +150,22 @@ impl BuildProfileHandler for RustProfile {
                 }
 
                 if let Some(rendered) = message["message"]["rendered"].as_str() {
-                    emit_line_callback(callback, rendered);
+                    if crate::output::is_quiet() {
+                        eprintln!("{}", rendered.trim_end());
+                    } else {
+                        emit_line_callback(callback, rendered);
+                    }
                 }
             } else {
                 emit_line_callback(callback, line);
             }
         };
 
-        let status = run_command_with_line_callback(
+        let status = run_command_with_filtered_stderr(
             &mut command,
             "Failed to run cargo build; is Cargo installed?",
             &mut Some(&mut capture),
+            keep_cargo_stderr,
         )?;
 
         ensure!(status.success(), "Cargo build failed");

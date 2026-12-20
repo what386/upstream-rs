@@ -93,16 +93,20 @@ pub fn run(names: Vec<String>, force: bool, dry_run: bool, paths: &UpstreamPaths
         })
         .collect::<Vec<_>>();
 
-    output::print_transaction_table_with_totals(
-        &transaction_rows,
-        &impact,
-        "Net disk change:",
-        &[],
-    );
+    if output::show_confirmation_details() {
+        output::print_transaction_table_with_totals(
+            &transaction_rows,
+            &impact,
+            "Net disk change:",
+            &[],
+        );
+    }
     output::confirm_or_cancel("Proceed with removal?", true)?;
 
     let overall_pb = ProgressBar::new(names.len() as u64);
-    overall_pb.set_draw_target(ProgressDrawTarget::stderr_with_hz(10));
+    overall_pb.set_draw_target(output::progress_target(ProgressDrawTarget::stderr_with_hz(
+        10,
+    )));
     overall_pb.set_style(ProgressStyle::with_template(
         "{spinner:.green} Removed {pos}/{len} packages{msg}",
     )?);
@@ -127,6 +131,9 @@ pub fn run(names: Vec<String>, force: bool, dry_run: bool, paths: &UpstreamPaths
     let completed_rows_for_messages = Arc::clone(&completed_progress_rows);
     let completion_rows_ref = Arc::clone(&persistent_completion_rows);
     let mut message_callback = Some(move |msg: &str| {
+        if output::is_quiet() && strip_ansi_codes(msg).trim_start().starts_with("[ok]") {
+            return;
+        }
         if let Some(key) = completion_message_key(msg) {
             if let Ok(mut rows) = active_rows_for_messages.lock() {
                 rows.remove(&key);
@@ -156,6 +163,14 @@ pub fn run(names: Vec<String>, force: bool, dry_run: bool, paths: &UpstreamPaths
     let active_rows_for_progress = Arc::clone(&active_progress_rows);
     let completed_rows_for_progress = Arc::clone(&completed_progress_rows);
     let mut progress_callback = Some(move |name: &str, event: PackageProgressEvent| {
+        if output::is_quiet() {
+            if let PackageProgressEvent::Warning(message) | PackageProgressEvent::Notice(message) =
+                event
+            {
+                eprintln!("{message}");
+            }
+            return;
+        }
         if let Ok(mut rows) = active_rows_for_progress.lock() {
             rows.insert(
                 name.to_string(),
@@ -209,10 +224,10 @@ pub fn run(names: Vec<String>, force: bool, dry_run: bool, paths: &UpstreamPaths
             ))
         );
     } else {
-        println!(
-            "{}",
-            output::success(format!("Removal complete: {} removed, 0 failed.", removed))
-        );
+        output::println(output::success(format!(
+            "Removal complete: {} removed, 0 failed.",
+            removed
+        )));
     }
 
     if failed > 0 {

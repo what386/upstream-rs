@@ -17,6 +17,7 @@ use crate::utils::static_paths::UpstreamPaths;
 impl Cli {
     pub async fn run(self, paths: &UpstreamPaths, app_config: &AppConfig) -> Result<()> {
         output::set_assume_yes(self.yes);
+        output::set_quiet(self.quiet);
         output::set_no_pager(self.no_pager || !app_config.output.pager);
         output::set_color(self.color.unwrap_or(app_config.output.color));
 

@@ -55,28 +55,30 @@ pub fn run_clean(categories: Vec<CacheKind>, dry_run: bool, paths: &UpstreamPath
     let selected = selected_kinds(&categories)?;
     let report = inspect_selected(paths, &selected)?;
 
-    println!(
-        "{}",
-        output::title(if dry_run {
-            "Cache clean (dry run)"
-        } else {
-            "Cache clean"
-        })
-    );
-
-    for entry in &report.caches {
-        output::status_line(
-            if entry.exists {
-                Status::Plan
+    if dry_run || output::show_confirmation_details() {
+        println!(
+            "{}",
+            output::title(if dry_run {
+                "Cache clean (dry run)"
             } else {
-                Status::Skip
-            },
-            entry.kind,
-            format!("{}  {}", HumanBytes(entry.bytes), entry.path.display()),
+                "Cache clean"
+            })
         );
-    }
 
-    println!("Reclaimable: {}", HumanBytes(report.total_bytes));
+        for entry in &report.caches {
+            output::status_line(
+                if entry.exists {
+                    Status::Plan
+                } else {
+                    Status::Skip
+                },
+                entry.kind,
+                format!("{}  {}", HumanBytes(entry.bytes), entry.path.display()),
+            );
+        }
+
+        println!("Reclaimable: {}", HumanBytes(report.total_bytes));
+    }
 
     if dry_run || report.caches.iter().all(|entry| !entry.exists) {
         return Ok(());
@@ -93,10 +95,10 @@ pub fn run_clean(categories: Vec<CacheKind>, dry_run: bool, paths: &UpstreamPath
         output::status_line(Status::Ok, entry.kind, "cleaned");
     }
 
-    println!(
-        "{}",
-        output::success(format!("Reclaimed {}.", HumanBytes(report.total_bytes)))
-    );
+    output::println(output::success(format!(
+        "Reclaimed {}.",
+        HumanBytes(report.total_bytes)
+    )));
 
     Ok(())
 }

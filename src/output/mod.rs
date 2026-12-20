@@ -1,5 +1,11 @@
 pub mod pager;
 
+use indicatif::ProgressDrawTarget;
+use std::{
+    fmt::Display,
+    sync::atomic::{AtomicBool, Ordering},
+};
+
 mod markdown;
 mod other;
 mod prompt;
@@ -34,3 +40,31 @@ pub use table::{
 };
 
 pub use other::{progress_name_width, shorten_upstream_package_path};
+
+static QUIET: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn set_quiet(value: bool) {
+    QUIET.store(value, Ordering::Relaxed);
+}
+
+pub(crate) fn is_quiet() -> bool {
+    QUIET.load(Ordering::Relaxed)
+}
+
+pub(crate) fn println(message: impl Display) {
+    if !is_quiet() {
+        println!("{message}");
+    }
+}
+
+pub(crate) fn show_confirmation_details() -> bool {
+    !is_quiet() || !assume_yes()
+}
+
+pub(crate) fn progress_target(target: ProgressDrawTarget) -> ProgressDrawTarget {
+    if is_quiet() {
+        ProgressDrawTarget::hidden()
+    } else {
+        target
+    }
+}

@@ -49,12 +49,27 @@ pub fn run_command_with_line_callback(
     context: &str,
     line_callback: &mut Option<&mut dyn FnMut(&str)>,
 ) -> Result<ExitStatus> {
+    run_command_with_filtered_stderr(command, context, line_callback, |_| true)
+}
+
+pub(crate) fn run_command_with_filtered_stderr(
+    command: &mut Command,
+    context: &str,
+    line_callback: &mut Option<&mut dyn FnMut(&str)>,
+    keep_stderr: impl Fn(&str) -> bool,
+) -> Result<ExitStatus> {
     command.stdin(Stdio::null());
     run_command(
         command,
         &cancellation::current(),
         OutputMode::Lines,
-        |_, bytes| {
+        |stream, bytes| {
+            if crate::output::is_quiet() && matches!(stream, Stream::Stderr) {
+                let line = String::from_utf8_lossy(&bytes);
+                if keep_stderr(&line) {
+                    eprint!("{line}");
+                }
+            }
             if let Some(callback) = line_callback.as_deref_mut() {
                 let line = match bytes.strip_suffix(b"\n") {
                     Some(line) => line.strip_suffix(b"\r").unwrap_or(line),

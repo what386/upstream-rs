@@ -98,10 +98,7 @@ pub async fn run(
     };
 
     let result = &search.results[selected];
-    println!(
-        "{}",
-        output::title(format!("Selected {}", result.repo_slug))
-    );
+    output::println(output::title(format!("Selected {}", result.repo_slug)));
 
     if install_type == InstallType::Build {
         return build::run(

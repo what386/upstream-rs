@@ -25,7 +25,9 @@ const UPGRADE_PROGRESS_BAR_WIDTH: usize = 14;
 
 fn new_check_progress_bar() -> ProgressBar {
     let pb = ProgressBar::new_spinner();
-    pb.set_draw_target(ProgressDrawTarget::stdout_with_hz(10));
+    pb.set_draw_target(output::progress_target(ProgressDrawTarget::stdout_with_hz(
+        10,
+    )));
     pb.set_style(
         ProgressStyle::with_template("{spinner:.cyan} {msg}").expect("valid progress template"),
     );
@@ -199,37 +201,42 @@ pub async fn run(
     let mut check_pb: Option<ProgressBar> = None;
     let mut printed_live_rows = 0;
     let preview_result = package_upgrade
-        .preview_upgrade(names, force_option, &mut |event| match event {
-            UpgradePreviewEvent::Started { package_width } => {
-                let layout = TransactionTableLayout::upgrade_preview(package_width);
-                live_layout = Some(layout);
+        .preview_upgrade(names, force_option, &mut |event| {
+            if output::is_quiet() {
+                return;
+            }
+            match event {
+                UpgradePreviewEvent::Started { package_width } => {
+                    let layout = TransactionTableLayout::upgrade_preview(package_width);
+                    live_layout = Some(layout);
 
-                check_pb = Some(new_check_progress_bar());
-            }
-            UpgradePreviewEvent::Checking { name } => {
-                if let Some(pb) = &check_pb {
-                    pb.set_message(format!("checking for updates: {name}"));
+                    check_pb = Some(new_check_progress_bar());
                 }
-            }
-            UpgradePreviewEvent::Row(row) => {
-                if let Some(layout) = &live_layout {
+                UpgradePreviewEvent::Checking { name } => {
                     if let Some(pb) = &check_pb {
-                        pb.suspend(|| {
+                        pb.set_message(format!("checking for updates: {name}"));
+                    }
+                }
+                UpgradePreviewEvent::Row(row) => {
+                    if let Some(layout) = &live_layout {
+                        if let Some(pb) = &check_pb {
+                            pb.suspend(|| {
+                                if printed_live_rows == 0 {
+                                    layout.print_header();
+                                }
+
+                                layout.print_row(&upgrade_transaction_row(&row), printed_live_rows);
+                            });
+                        } else {
                             if printed_live_rows == 0 {
                                 layout.print_header();
                             }
 
                             layout.print_row(&upgrade_transaction_row(&row), printed_live_rows);
-                        });
-                    } else {
-                        if printed_live_rows == 0 {
-                            layout.print_header();
                         }
 
-                        layout.print_row(&upgrade_transaction_row(&row), printed_live_rows);
+                        printed_live_rows += 1;
                     }
-
-                    printed_live_rows += 1;
                 }
             }
         })
@@ -253,43 +260,46 @@ pub async fn run(
             anyhow::bail!("{} update check(s) failed", check_failures.len());
         }
 
-        println!("No upgrades available.");
+        output::println("No upgrades available.");
         return Ok(());
     }
 
-    let impact = preview_rows.iter().fold(
-        crate::services::packaging::disk_impact::DiskImpact::empty(),
-        |total, row| total + row.disk_impact.clone(),
-    );
+    if output::show_confirmation_details() {
+        let impact = preview_rows.iter().fold(
+            crate::services::packaging::disk_impact::DiskImpact::empty(),
+            |total, row| total + row.disk_impact.clone(),
+        );
 
-    if let Some(layout) = &live_layout {
-        if preview_rows.iter().all(|row| row.source_build) {
-            println!();
+        if let Some(layout) = &live_layout {
+            if preview_rows.iter().all(|row| row.source_build) {
+                println!();
+            } else {
+                layout.print_totals(&impact, "Net disk change:", &[]);
+            }
         } else {
-            layout.print_totals(&impact, "Net disk change:", &[]);
-        }
-    } else {
-        let transaction_rows = preview_rows
-            .iter()
-            .map(upgrade_transaction_row)
-            .collect::<Vec<_>>();
+            let transaction_rows = preview_rows
+                .iter()
+                .map(upgrade_transaction_row)
+                .collect::<Vec<_>>();
 
-        if preview_rows.iter().all(|row| row.source_build) {
-            output::print_transaction_table_compact(&transaction_rows);
-        } else {
-            output::print_transaction_table_with_totals(
-                &transaction_rows,
-                &impact,
-                "Net disk change:",
-                &[],
-            );
+            if preview_rows.iter().all(|row| row.source_build) {
+                output::print_transaction_table_compact(&transaction_rows);
+            } else {
+                output::print_transaction_table_with_totals(
+                    &transaction_rows,
+                    &impact,
+                    "Net disk change:",
+                    &[],
+                );
+            }
         }
     }
-
     confirm_or_show_changelog(&context.provider_manager, &preview_rows).await?;
 
     let overall_pb = ProgressBar::new(preview_rows.len() as u64);
-    overall_pb.set_draw_target(ProgressDrawTarget::stderr_with_hz(10));
+    overall_pb.set_draw_target(output::progress_target(ProgressDrawTarget::stderr_with_hz(
+        10,
+    )));
     overall_pb.set_style(ProgressStyle::with_template(
         "{spinner:.green} Upgraded {pos}/{len} packages{msg}",
     )?);
@@ -343,6 +353,7 @@ pub async fn run(
             }
             UpgradeProgressEvent::Complete { name, result } => {
                 active_progress_rows.remove(&name);
+                let routine = matches!(&result, UpgradePackageResult::Upgraded { .. });
                 let row = match result {
                     UpgradePackageResult::Upgraded { version } => {
                         let row = output::status_line_text_with_width(
@@ -371,7 +382,9 @@ pub async fn run(
                     ),
                 };
 
-                progress_pb.suspend(|| println!("{row}"));
+                if !routine || !output::is_quiet() {
+                    progress_pb.suspend(|| println!("{row}"));
+                }
             }
             UpgradeProgressEvent::Clear => {
                 active_progress_rows.clear();
@@ -415,13 +428,10 @@ pub async fn run(
             ))
         );
     } else {
-        println!(
-            "{}",
-            output::success(format!(
-                "Upgrade complete: {} upgraded, 0 failed.",
-                upgraded
-            ))
-        );
+        output::println(output::success(format!(
+            "Upgrade complete: {} upgraded, 0 failed.",
+            upgraded
+        )));
     }
 
     if !check_failures.is_empty() {

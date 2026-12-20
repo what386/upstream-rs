@@ -96,6 +96,28 @@ class StateMutationTests(unittest.TestCase):
     def test_state_mutations(self) -> None:
         scenario()
 
+    def test_quiet_suppresses_routine_output_and_keeps_results_and_errors(self) -> None:
+        reset_fakehome()
+        changed = run_upstream("config", "set", "download.low_threads=3", "--quiet")
+        self.assertEqual(changed.stdout, "")
+        self.assertIn("3", run_upstream("--quiet", "config", "get", "download.low_threads").stdout)
+
+        seed_installed_package()
+        self.assertEqual(run_upstream_json("list", "-q"), run_upstream_json("list"))
+        preview = run_upstream("remove", PACKAGE, "--quiet", "--dry-run")
+        self.assertIn("Remove preview", preview.stdout)
+
+        unconfirmed = run_upstream_result(
+            "--quiet", "install", f"fixture/{PACKAGE}", "--semver", "invalid",
+            stdin=subprocess.DEVNULL,
+        )
+        self.assertNotEqual(unconfirmed.returncode, 0)
+        self.assertIn("Confirmation required for non-interactive input", unconfirmed.stderr)
+
+        failed = run_upstream_result("remove", "missing-package", "--quiet", "--yes")
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn("missing-package", failed.stdout + failed.stderr)
+
     def test_exports_profile_and_restores_config_and_keys(self) -> None:
         reset_fakehome()
         seed_installed_package()
@@ -237,7 +259,8 @@ class StateMutationTests(unittest.TestCase):
         app_config.parent.mkdir(parents=True)
         app_config.write_text("user settings", encoding="utf-8")
 
-        run_upstream("remove", package_id, "--yes")
+        removed = run_upstream("remove", package_id, "--yes", "--quiet")
+        self.assertEqual(removed.stdout, "")
 
         self.assertEqual(run_upstream_json("list"), [])
         self.assertFalse(executable.exists())

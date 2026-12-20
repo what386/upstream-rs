@@ -99,6 +99,10 @@ For scripts, use `upgrade --check --json` or
 `updates --json` returns saved results as JSON. `updates --notify` prints a brief
 message when saved results include available updates.
 
+Use `--quiet` (or `-q`) to suppress progress bars and non-error messages.
+Requested output such as lists, info queries and json is still printed.
+For non-interactive confirmation, pass `--yes` to automatically approve.
+
 ## Back up or move your setup
 
 ```bash

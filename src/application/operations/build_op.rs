@@ -230,17 +230,19 @@ impl<'a> BuildOperation<'a> {
             .or(input.tag.as_deref())
             .unwrap_or("latest");
 
-        output::print_transaction_table_compact(&[output::TransactionRow::single_version(
-            &package_id,
-            new_version,
-            disk_impact.net,
-            disk_impact.download,
-        )]);
+        if output::show_confirmation_details() {
+            output::print_transaction_table_compact(&[output::TransactionRow::single_version(
+                &package_id,
+                new_version,
+                disk_impact.net,
+                disk_impact.download,
+            )]);
+        }
         output::confirm_or_cancel("Proceed with installation?", true)?;
 
         let worker = BuildWorker::new(self.provider_manager, self.paths);
-        let mut build_line_callback =
-            Some(|line: &str| output::status_line(output::Status::Plan, "build", line));
+        let mut build_line_callback = (!output::is_quiet())
+            .then_some(|line: &str| output::status_line(output::Status::Plan, "build", line));
 
         let build_result = worker
             .build(
@@ -259,19 +261,16 @@ impl<'a> BuildOperation<'a> {
             )
             .await?;
 
-        println!(
-            "{}",
-            output::title(format!(
-                "Built binaries: {} ({:?})",
-                build_result
-                    .binaries
-                    .iter()
-                    .map(|path| path.display().to_string())
-                    .collect::<Vec<_>>()
-                    .join(", "),
-                build_result.profile
-            ))
-        );
+        output::println(output::title(format!(
+            "Built binaries: {} ({:?})",
+            build_result
+                .binaries
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", "),
+            build_result.profile
+        )));
 
         let mut package = Package::with_defaults(
             package_id,
@@ -314,10 +313,10 @@ impl<'a> BuildOperation<'a> {
             )
             .await?;
 
-        println!(
-            "{}",
-            output::success(format!("Build install complete for '{}'.", installed.id))
-        );
+        output::println(output::success(format!(
+            "Build install complete for '{}'.",
+            installed.id
+        )));
 
         Ok(())
     }

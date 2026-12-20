@@ -106,63 +106,65 @@ pub async fn run(
 
     let selection = probe_operation.prepare_install_selection(&probe_result, selected)?;
 
-    println!("{}", output::title("Install preview"));
+    if dry_run || output::show_confirmation_details() {
+        println!("{}", output::title("Install preview"));
 
-    output::kv("Package", &selection.package.id);
-    output::kv(
-        "Source",
-        format!(
-            "{} ({})",
-            selection.package.repo_slug, selection.package.provider
-        ),
-    );
-    output::kv(
-        "Release",
-        format!("{} ({})", selection.release.name, selection.release.tag),
-    );
-    output::kv(
-        "Asset",
-        format!("{} ({:?})", selection.asset.name, selection.asset.filetype),
-    );
-    output::kv(
-        "Match",
-        if selection.package.match_pattern.is_empty() {
-            "-".to_string()
-        } else {
-            selection.package.match_pattern.to_string()
-        },
-    );
-    output::kv(
-        "Exclude",
-        if selection.package.exclude_pattern.is_empty() {
-            "-".to_string()
-        } else {
-            selection.package.exclude_pattern.to_string()
-        },
-    );
-    output::kv("Trust", trust_mode);
-    output::kv(
-        "Desktop",
-        match create_entry {
-            Some(true) => "forced",
-            Some(false) => "disabled",
-            None => "auto",
-        },
-    );
-    output::print_disk_impact(&selection.disk_impact, true);
+        output::kv("Package", &selection.package.id);
+        output::kv(
+            "Source",
+            format!(
+                "{} ({})",
+                selection.package.repo_slug, selection.package.provider
+            ),
+        );
+        output::kv(
+            "Release",
+            format!("{} ({})", selection.release.name, selection.release.tag),
+        );
+        output::kv(
+            "Asset",
+            format!("{} ({:?})", selection.asset.name, selection.asset.filetype),
+        );
+        output::kv(
+            "Match",
+            if selection.package.match_pattern.is_empty() {
+                "-".to_string()
+            } else {
+                selection.package.match_pattern.to_string()
+            },
+        );
+        output::kv(
+            "Exclude",
+            if selection.package.exclude_pattern.is_empty() {
+                "-".to_string()
+            } else {
+                selection.package.exclude_pattern.to_string()
+            },
+        );
+        output::kv("Trust", trust_mode);
+        output::kv(
+            "Desktop",
+            match create_entry {
+                Some(true) => "forced",
+                Some(false) => "disabled",
+                None => "auto",
+            },
+        );
+        output::print_disk_impact(&selection.disk_impact, true);
 
-    let transaction_rows = vec![TransactionRow::single_version(
-        selection.package.id.clone(),
-        &selection.release.tag,
-        selection.disk_impact.net,
-        selection.disk_impact.download,
-    )];
+        let transaction_rows = vec![TransactionRow::single_version(
+            selection.package.id.clone(),
+            &selection.release.tag,
+            selection.disk_impact.net,
+            selection.disk_impact.download,
+        )];
 
-    output::print_transaction_table(
-        &transaction_rows,
-        &selection.disk_impact,
-        "Net disk change:",
-    );
+        output::print_transaction_table(
+            &transaction_rows,
+            &selection.disk_impact,
+            "Net disk change:",
+        );
+    }
 
     if dry_run {
         output::action_note("resolve only (no download, no install, no metadata changes)");
@@ -180,7 +182,9 @@ pub async fn run(
     )?;
 
     let pb = ProgressBar::new_spinner();
-    pb.set_draw_target(ProgressDrawTarget::stderr_with_hz(10));
+    pb.set_draw_target(output::progress_target(ProgressDrawTarget::stderr_with_hz(
+        10,
+    )));
     pb.set_style(ProgressStyle::with_template("{spinner:.green} {msg}")?);
     pb.enable_steady_tick(Duration::from_millis(120));
     pb.set_message(format!("Installing {}", selection.package.id));
@@ -197,6 +201,12 @@ pub async fn run(
     let mut progress_callback = Some(move |event: PackageProgressEvent| {
         if let PackageProgressEvent::Notice(message) = event {
             progress_pb.suspend(|| eprintln!("{message}"));
+            return;
+        }
+        if output::is_quiet() {
+            if let PackageProgressEvent::Warning(message) = event {
+                eprintln!("{message}");
+            }
             return;
         }
 
@@ -241,19 +251,13 @@ pub async fn run(
 
     match install_result {
         Ok(_) => {
-            println!(
-                "{}",
-                output::status_line_text(
-                    Status::Ok,
-                    &install_name,
-                    format!("installed {install_version}")
-                )
-            );
+            output::println(output::status_line_text(
+                Status::Ok,
+                &install_name,
+                format!("installed {install_version}"),
+            ));
 
-            println!(
-                "{}",
-                output::success("Install complete: 1 installed, 0 failed.")
-            );
+            output::println(output::success("Install complete: 1 installed, 0 failed."));
         }
 
         Err(err) => {

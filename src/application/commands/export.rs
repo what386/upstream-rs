@@ -28,15 +28,17 @@ pub fn run_export_packages(path: PathBuf, paths: &UpstreamPaths) -> Result<()> {
         progress_pb.set_message(render_export_progress(event));
     });
 
-    println!("{}", output::title("Export packages"));
-    output::action_note(format!("Destination: {}", path.display()));
+    output::println(output::title("Export packages"));
+    if !output::is_quiet() {
+        output::action_note(format!("Destination: {}", path.display()));
+    }
     export_op.export_packages(&path, &mut progress_callback)?;
 
     pb.finish_and_clear();
-    println!(
-        "{}",
-        output::success(format!("Packages complete: saved to '{}'.", path.display()))
-    );
+    output::println(output::success(format!(
+        "Packages complete: saved to '{}'.",
+        path.display()
+    )));
 
     Ok(())
 }
@@ -50,15 +52,17 @@ pub fn run_export_keys(path: PathBuf, paths: &UpstreamPaths) -> Result<()> {
         progress_pb.set_message(render_export_progress(event));
     });
 
-    println!("{}", output::title("Export keys"));
-    output::action_note(format!("Destination: {}", path.display()));
+    output::println(output::title("Export keys"));
+    if !output::is_quiet() {
+        output::action_note(format!("Destination: {}", path.display()));
+    }
     export_op.export_keys(&path, &mut progress_callback)?;
 
     pb.finish_and_clear();
-    println!(
-        "{}",
-        output::success(format!("Keys complete: saved to '{}'.", path.display()))
-    );
+    output::println(output::success(format!(
+        "Keys complete: saved to '{}'.",
+        path.display()
+    )));
 
     Ok(())
 }
@@ -72,15 +76,17 @@ pub fn run_export_config(path: PathBuf, paths: &UpstreamPaths) -> Result<()> {
         progress_pb.set_message(render_export_progress(event));
     });
 
-    println!("{}", output::title("Export config"));
-    output::action_note(format!("Destination: {}", path.display()));
+    output::println(output::title("Export config"));
+    if !output::is_quiet() {
+        output::action_note(format!("Destination: {}", path.display()));
+    }
     export_op.export_config(&path, &mut progress_callback)?;
 
     pb.finish_and_clear();
-    println!(
-        "{}",
-        output::success(format!("Config complete: saved to '{}'.", path.display()))
-    );
+    output::println(output::success(format!(
+        "Config complete: saved to '{}'.",
+        path.display()
+    )));
 
     Ok(())
 }
@@ -94,22 +100,26 @@ pub fn run_export_profile(path: PathBuf, paths: &UpstreamPaths) -> Result<()> {
         progress_pb.set_message(render_export_progress(event));
     });
 
-    println!("{}", output::title("Export profile"));
-    output::action_note(format!("Destination: {}", path.display()));
+    output::println(output::title("Export profile"));
+    if !output::is_quiet() {
+        output::action_note(format!("Destination: {}", path.display()));
+    }
     export_op.export_profile(&path, &mut progress_callback)?;
 
     pb.finish_and_clear();
-    println!(
-        "{}",
-        output::success(format!("Profile complete: saved to '{}'.", path.display()))
-    );
+    output::println(output::success(format!(
+        "Profile complete: saved to '{}'.",
+        path.display()
+    )));
 
     Ok(())
 }
 
 fn new_export_progress_bar() -> ProgressBar {
     let pb = ProgressBar::new(0);
-    pb.set_draw_target(ProgressDrawTarget::stderr_with_hz(10));
+    pb.set_draw_target(output::progress_target(ProgressDrawTarget::stderr_with_hz(
+        10,
+    )));
     pb.set_style(
         ProgressStyle::with_template("{spinner:.green} {msg}")
             .expect("valid export progress style"),

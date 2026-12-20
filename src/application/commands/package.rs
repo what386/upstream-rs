@@ -11,14 +11,14 @@ use anyhow::Result;
 
 pub fn run_set(name: String, assignments: Vec<String>, paths: &UpstreamPaths) -> Result<()> {
     package_op::set(&name, assignments, paths)?;
-    println!("{}", output::title("Package settings"));
+    output::println(output::title("Package settings"));
     output::status_line(Status::Ok, &name, "settings updated");
     Ok(())
 }
 
 pub fn run_unset(name: String, keys: Vec<PackageSettingKey>, paths: &UpstreamPaths) -> Result<()> {
     package_op::unset(&name, keys, paths)?;
-    println!("{}", output::title("Package settings"));
+    output::println(output::title("Package settings"));
     output::status_line(Status::Ok, &name, "settings cleared");
     Ok(())
 }
@@ -96,32 +96,33 @@ pub fn run_get(
 
 pub fn run_pin(name: String, paths: &UpstreamPaths) -> Result<()> {
     package_op::pin(&name, true, paths)?;
-    println!("{}", output::title("Package pin"));
+    output::println(output::title("Package pin"));
     output::status_line(Status::Ok, &name, "pinned");
     Ok(())
 }
 
 pub fn run_unpin(name: String, paths: &UpstreamPaths) -> Result<()> {
     package_op::pin(&name, false, paths)?;
-    println!("{}", output::title("Package unpin"));
+    output::println(output::title("Package unpin"));
     output::status_line(Status::Ok, &name, "unpinned");
     Ok(())
 }
 
 pub fn run_rename(old_name: String, new_name: String, paths: &UpstreamPaths) -> Result<()> {
     let outcome = package_op::rename(&old_name, &new_name, paths)?;
-    println!("{}", output::title("Package rename"));
+    output::println(output::title("Package rename"));
     if outcome == RenameOutcome::Unchanged {
-        output::status_line(Status::Skip, &old_name, "old and new names are identical");
+        output::println(output::status_line_text(
+            Status::Skip,
+            &old_name,
+            "old and new names are identical",
+        ));
     } else {
-        println!(
-            "{}",
-            output::success(format!(
-                "Package '{}' renamed to '{}'.",
-                old_name.trim(),
-                new_name.trim()
-            ))
-        );
+        output::println(output::success(format!(
+            "Package '{}' renamed to '{}'.",
+            old_name.trim(),
+            new_name.trim()
+        )));
     }
 
     Ok(())
@@ -129,14 +130,14 @@ pub fn run_rename(old_name: String, new_name: String, paths: &UpstreamPaths) -> 
 
 pub async fn run_add_entry(name: String, paths: &UpstreamPaths) -> Result<()> {
     package_op::add_entry(&name, paths).await?;
-    println!("{}", output::title("Package add-entry"));
+    output::println(output::title("Package add-entry"));
     output::status_line(Status::Ok, &name, "entry added");
     Ok(())
 }
 
 pub async fn run_rm_entry(name: String, paths: &UpstreamPaths) -> Result<()> {
     package_op::remove_entry(&name, paths)?;
-    println!("{}", output::title("Package rm-entry"));
+    output::println(output::title("Package rm-entry"));
     output::status_line(Status::Ok, &name, "entry removed");
     Ok(())
 }

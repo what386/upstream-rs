@@ -282,11 +282,19 @@ async fn run_release_plan(
         preview.disk_impact.download,
     )];
 
-    output::print_transaction_table(&transaction_rows, &preview.disk_impact, "Net disk change:");
+    if output::show_confirmation_details() {
+        output::print_transaction_table(
+            &transaction_rows,
+            &preview.disk_impact,
+            "Net disk change:",
+        );
+    }
     output::confirm_or_cancel("Proceed with installation?", true)?;
 
     let pb = ProgressBar::new_spinner();
-    pb.set_draw_target(ProgressDrawTarget::stderr_with_hz(10));
+    pb.set_draw_target(output::progress_target(ProgressDrawTarget::stderr_with_hz(
+        10,
+    )));
     pb.set_style(ProgressStyle::with_template("{spinner:.green} {msg}")?);
     pb.enable_steady_tick(Duration::from_millis(120));
     pb.set_message(format!("Installing {}", package.id));
@@ -303,6 +311,12 @@ async fn run_release_plan(
     let mut progress_callback = Some(move |event: PackageProgressEvent| {
         if let PackageProgressEvent::Notice(message) = event {
             pending_notices.push(message);
+            return;
+        }
+        if output::is_quiet() {
+            if let PackageProgressEvent::Warning(message) = event {
+                eprintln!("{message}");
+            }
             return;
         }
 
@@ -346,19 +360,13 @@ async fn run_release_plan(
 
     match install_result {
         Ok(_) => {
-            println!(
-                "{}",
-                output::status_line_text(
-                    Status::Ok,
-                    &install_name,
-                    format!("installed {install_version}")
-                )
-            );
+            output::println(output::status_line_text(
+                Status::Ok,
+                &install_name,
+                format!("installed {install_version}"),
+            ));
 
-            println!(
-                "{}",
-                output::success("Install complete: 1 installed, 0 failed.")
-            );
+            output::println(output::success("Install complete: 1 installed, 0 failed."));
 
             for notice in notices {
                 eprintln!("{notice}");
@@ -400,13 +408,10 @@ async fn build_package(
         }
 
         if !matches!(source_info.kind, SourceKind::DownloadPage) {
-            println!(
-                "{}",
-                output::title(format!(
-                    "Discovered source: {} via {}",
-                    source_info.repo_slug, source_info.provider
-                ))
-            );
+            output::println(output::title(format!(
+                "Discovered source: {} via {}",
+                source_info.repo_slug, source_info.provider
+            )));
 
             let package = Package::with_defaults(
                 Package::key(&source_info.provider, &source_info.repo_slug),
@@ -475,13 +480,15 @@ async fn build_package(
 }
 
 fn render_discovery_summary(discovery: &DiscoveryResult) {
-    println!(
-        "{}",
-        output::title(format!(
-            "Discovered source: {} via {}",
-            discovery.source.repo_slug, discovery.source.provider
-        ))
-    );
+    if output::show_confirmation_details() {
+        println!(
+            "{}",
+            output::title(format!(
+                "Discovered source: {} via {}",
+                discovery.source.repo_slug, discovery.source.provider
+            ))
+        );
+    }
 }
 
 fn confirm_discovery_if_needed(discovery: &DiscoveryResult) -> Result<()> {

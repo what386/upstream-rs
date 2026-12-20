@@ -8,10 +8,9 @@ use crate::{
 
 pub fn run_hooks_init(paths: &UpstreamPaths) -> Result<()> {
     initialize(paths)?;
-    println!(
-        "{}",
-        output::success("Hooks complete: shell integration initialized.")
-    );
+    output::println(output::success(
+        "Hooks complete: shell integration initialized.",
+    ));
 
     Ok(())
 }
@@ -24,7 +23,7 @@ pub fn run_hooks_check(paths: &UpstreamPaths) -> Result<()> {
     }
 
     if report.ok {
-        println!("{}", output::success("Hooks check passed."));
+        output::println(output::success("Hooks check passed."));
         return Ok(());
     }
 
@@ -33,10 +32,9 @@ pub fn run_hooks_check(paths: &UpstreamPaths) -> Result<()> {
 
 pub fn run_hooks_clean(paths: &UpstreamPaths) -> Result<()> {
     cleanup(paths)?;
-    println!(
-        "{}",
-        output::success("Hooks complete: shell integration removed.")
-    );
+    output::println(output::success(
+        "Hooks complete: shell integration removed.",
+    ));
 
     Ok(())
 }

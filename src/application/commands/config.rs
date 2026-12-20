@@ -14,7 +14,7 @@ pub fn run_set(set_keys: Vec<String>, paths: &UpstreamPaths) -> Result<()> {
     let mut config_storage = ConfigStorage::new(&paths.config.config_file)?;
     let mut config_updater = ConfigUpdater::new(&mut config_storage);
 
-    println!("{}", output::title("Config set"));
+    output::println(output::title("Config set"));
 
     if set_keys.len() > 1 {
         let results = config_updater.set_bulk(&set_keys);
@@ -38,7 +38,7 @@ pub fn run_set(set_keys: Vec<String>, paths: &UpstreamPaths) -> Result<()> {
         );
     }
 
-    println!("{}", output::success("Configuration saved."));
+    output::println(output::success("Configuration saved."));
     Ok(())
 }
 
@@ -92,7 +92,7 @@ pub fn run_list(paths: &UpstreamPaths) -> Result<()> {
 pub fn run_reset(paths: &UpstreamPaths) -> Result<()> {
     output::confirm_or_cancel("Reset all configuration to defaults?", false)?;
     ConfigStorage::with_defaults(&paths.config.config_file).save_config()?;
-    println!("{}", output::success("Configuration reset to defaults."));
+    output::println(output::success("Configuration reset to defaults."));
 
     Ok(())
 }
@@ -108,19 +108,21 @@ pub fn run_edit(paths: &UpstreamPaths) -> Result<()> {
             }
         });
 
-    println!("{}", output::title("Config edit"));
-    output::action_note(format!("Opening with {}", editor));
+    output::println(output::title("Config edit"));
+    if !output::is_quiet() {
+        output::action_note(format!("Opening with {}", editor));
+    }
 
     let status = std::process::Command::new(&editor)
         .arg(&paths.config.config_file)
         .status()?;
 
     if status.success() {
-        println!("{}", output::success("Editor closed."));
+        output::println(output::success("Editor closed."));
 
         // Validate the config can still be loaded
         match ConfigStorage::new(&paths.config.config_file) {
-            Ok(_) => println!("{}", output::success("Configuration is valid.")),
+            Ok(_) => output::println(output::success("Configuration is valid.")),
             Err(e) => {
                 println!(
                     "{}",

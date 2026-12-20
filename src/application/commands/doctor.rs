@@ -81,7 +81,7 @@ pub async fn run(
         return Ok(());
     }
 
-    println!("{}", style("Running upstream doctor...").cyan());
+    output::println(style("Running upstream doctor...").cyan());
 
     let report = doctor::run(names, fix, paths).await?;
 
@@ -106,7 +106,7 @@ pub async fn run(
             style("Doctor completed with warnings. Review the items above.").yellow()
         );
     } else {
-        println!("{}", style("Doctor completed successfully.").green());
+        output::println(style("Doctor completed successfully.").green());
     }
 
     Ok(())

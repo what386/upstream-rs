@@ -123,9 +123,12 @@ async fn run_fetch_readmes(
         return Ok(());
     }
 
-    println!("{}", output::title("Refreshing README docs"));
+    output::println(output::title("Refreshing README docs"));
     let width = output::status_subject_width(targets.iter().map(|package| package.id.as_str()));
     let overall_pb = ProgressBar::new(targets.len() as u64);
+    if output::is_quiet() {
+        overall_pb.set_draw_target(indicatif::ProgressDrawTarget::hidden());
+    }
     overall_pb.set_style(ProgressStyle::with_template(
         "{spinner:.green} Fetched {pos}/{len} READMEs{msg}",
     )?);
@@ -157,13 +160,13 @@ async fn run_fetch_readmes(
         active_rows.remove(&package.id);
         overall_pb.inc(1);
 
-        let (row, failed) = render_docs_fetch_result_row(&package.id, result, width);
-        if failed {
+        let (row, status) = render_docs_fetch_result_row(&package.id, result, width);
+        if status == output::Status::Fail {
             failures += 1;
         }
 
         completed_rows.insert(package.id.clone(), row.clone());
-        completion_rows.push(row);
+        completion_rows.push((row, status));
 
         if let Some(next_package) = package_iter.next() {
             active_rows.insert(
@@ -177,8 +180,10 @@ async fn run_fetch_readmes(
     }
 
     overall_pb.finish_and_clear();
-    for row in &completion_rows {
-        println!("{row}");
+    for (row, status) in &completion_rows {
+        if *status != output::Status::Ok || !output::is_quiet() {
+            println!("{row}");
+        }
     }
 
     if failures > 0 {
@@ -240,7 +245,11 @@ fn render_docs_fetch_progress_row(name: &str) -> String {
     format!(" {:<28} fetching README.md", name)
 }
 
-fn render_docs_fetch_result_row(name: &str, result: Result<()>, width: usize) -> (String, bool) {
+fn render_docs_fetch_result_row(
+    name: &str,
+    result: Result<()>,
+    width: usize,
+) -> (String, output::Status) {
     match result {
         Ok(()) => (
             output::status_line_text_with_width(
@@ -249,7 +258,7 @@ fn render_docs_fetch_result_row(name: &str, result: Result<()>, width: usize) ->
                 "cached README.md",
                 width,
             ),
-            false,
+            output::Status::Ok,
         ),
         Err(err) if is_unsupported_project_readme_error(&err) => (
             output::status_line_text_with_width(
@@ -258,7 +267,7 @@ fn render_docs_fetch_result_row(name: &str, result: Result<()>, width: usize) ->
                 "README not supported",
                 width,
             ),
-            false,
+            output::Status::Warn,
         ),
         Err(err) => (
             output::status_line_text_with_width(
@@ -267,7 +276,7 @@ fn render_docs_fetch_result_row(name: &str, result: Result<()>, width: usize) ->
                 output::error_summary(&err),
                 width,
             ),
-            true,
+            output::Status::Fail,
         ),
     }
 }
@@ -600,7 +609,7 @@ mod tests {
 
     #[test]
     fn docs_fetch_result_warns_for_unsupported_readmes() {
-        let (row, failed) = super::render_docs_fetch_result_row(
+        let (row, status) = super::render_docs_fetch_result_row(
             "direct",
             Err(anyhow::anyhow!(
                 "Project README is not supported for this provider"
@@ -608,20 +617,20 @@ mod tests {
             10,
         );
 
-        assert!(!failed);
+        assert_eq!(status, crate::output::Status::Warn);
         assert!(console::strip_ansi_codes(&row).contains("[warn]"));
         assert!(row.contains("README not supported"));
     }
 
     #[test]
     fn docs_fetch_result_fails_for_fetch_errors() {
-        let (row, failed) = super::render_docs_fetch_result_row(
+        let (row, status) = super::render_docs_fetch_result_row(
             "ripgrep",
             Err(anyhow::anyhow!("rate limited")),
             10,
         );
 
-        assert!(failed);
+        assert_eq!(status, crate::output::Status::Fail);
         assert!(console::strip_ansi_codes(&row).contains("[fail]"));
         assert!(row.contains("rate limited"));
     }

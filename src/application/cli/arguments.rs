@@ -26,6 +26,10 @@ pub struct Cli {
     #[arg(short = 'y', long, global = true, default_value_t = false)]
     pub yes: bool,
 
+    /// Suppress progress and routine messages
+    #[arg(short = 'q', long, global = true)]
+    pub quiet: bool,
+
     /// Disable the pager
     #[arg(long, global = true, default_value_t = false)]
     pub no_pager: bool,

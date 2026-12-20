@@ -118,9 +118,11 @@ pub async fn run_import_packages(
     let pb = new_import_progress_bar();
     let mut progress_callback = Some(new_import_progress_callback(&pb, 0));
 
-    println!("{}", output::title("Import packages"));
+    output::println(output::title("Import packages"));
     let _progress_pause_guard = output::progress_for_prompts(&pb);
-    output::action_note(format!("Source: {}", path.display()));
+    if !output::is_quiet() {
+        output::action_note(format!("Source: {}", path.display()));
+    }
     let result = import_op
         .import_packages(&path, latest, &mut progress_callback)
         .await;
@@ -152,13 +154,15 @@ pub fn run_import_keys(path: PathBuf, paths: &UpstreamPaths, app_config: &AppCon
     let pb = new_import_progress_bar();
     let mut progress_callback = Some(new_import_progress_callback(&pb, 0));
 
-    println!("{}", output::title("Import keys"));
-    output::action_note(format!("Source: {}", path.display()));
+    output::println(output::title("Import keys"));
+    if !output::is_quiet() {
+        output::action_note(format!("Source: {}", path.display()));
+    }
     import_op.import_keys(&path, &mut progress_callback)?;
 
     pb.finish_and_clear();
 
-    println!("{}", output::success("Key import complete."));
+    output::println(output::success("Key import complete."));
     Ok(())
 }
 
@@ -166,8 +170,10 @@ pub fn run_import_config(path: PathBuf, paths: &UpstreamPaths) -> Result<()> {
     let pb = new_import_progress_bar();
     let mut progress_callback = Some(new_import_progress_callback(&pb, 0));
 
-    println!("{}", output::title("Import config"));
-    output::action_note(format!("Source: {}", path.display()));
+    output::println(output::title("Import config"));
+    if !output::is_quiet() {
+        output::action_note(format!("Source: {}", path.display()));
+    }
     if !path.exists() {
         bail!("Config import source '{}' does not exist", path.display());
     }
@@ -186,7 +192,7 @@ pub fn run_import_config(path: PathBuf, paths: &UpstreamPaths) -> Result<()> {
 
     pb.finish_and_clear();
 
-    println!("{}", output::success("Config import complete."));
+    output::println(output::success("Config import complete."));
     Ok(())
 }
 
@@ -213,9 +219,11 @@ pub async fn run_import_profile(path: PathBuf, latest: bool, paths: &UpstreamPat
     let pb = new_import_progress_bar();
     let mut progress_callback = Some(new_import_progress_callback(&pb, 0));
 
-    println!("{}", output::title("Import profile"));
+    output::println(output::title("Import profile"));
     let _progress_pause_guard = output::progress_for_prompts(&pb);
-    output::action_note(format!("Source: {}", path.display()));
+    if !output::is_quiet() {
+        output::action_note(format!("Source: {}", path.display()));
+    }
     let result = import_op
         .import_profile(&path, latest, &mut progress_callback)
         .await;
@@ -233,7 +241,9 @@ pub async fn run_import_profile(path: PathBuf, latest: bool, paths: &UpstreamPat
 
 fn new_import_progress_bar() -> ProgressBar {
     let pb = ProgressBar::new(0);
-    pb.set_draw_target(ProgressDrawTarget::stderr_with_hz(10));
+    pb.set_draw_target(output::progress_target(ProgressDrawTarget::stderr_with_hz(
+        10,
+    )));
     pb.set_style(
         ProgressStyle::with_template("{spinner:.green} {msg}")
             .expect("valid import progress style"),
@@ -284,6 +294,7 @@ fn new_import_progress_callback(pb: &ProgressBar, total: u32) -> impl FnMut(Impo
         }
         ImportProgressEvent::Complete { name, result } => {
             active_rows.remove(&name);
+            let routine = matches!(&result, ImportPackageResult::Installed { .. });
             let row = match result {
                 ImportPackageResult::Installed { version } => {
                     output::status_line_text(Status::Ok, &name, format!("installed {version}"))
@@ -293,7 +304,9 @@ fn new_import_progress_callback(pb: &ProgressBar, total: u32) -> impl FnMut(Impo
                 }
             };
 
-            progress_pb.suspend(|| println!("{row}"));
+            if !routine || !output::is_quiet() {
+                progress_pb.suspend(|| println!("{row}"));
+            }
             progress_pb.set_message(render_import_progress(&active_rows, completed, total));
         }
         ImportProgressEvent::Clear => {
@@ -309,14 +322,11 @@ fn print_import_summary(label: &str, summary: ImportSummary) {
         summary.installed, summary.skipped, summary.failed
     );
 
-    println!(
-        "{}",
-        if summary.failed > 0 {
-            output::warning(message)
-        } else {
-            output::success(message)
-        }
-    );
+    if summary.failed > 0 {
+        println!("{}", output::warning(message));
+    } else {
+        output::println(output::success(message));
+    }
 }
 
 fn emit_progress<P>(progress_callback: &mut Option<P>, event: ImportProgressEvent)

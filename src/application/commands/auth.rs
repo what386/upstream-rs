@@ -14,7 +14,7 @@ pub fn run_set(set_keys: Vec<String>, paths: &UpstreamPaths) -> Result<()> {
     let mut auth_storage = AuthStorage::new(&paths.metadata.auth_file)?;
     let mut auth_updater = AuthUpdater::new(&mut auth_storage);
 
-    println!("{}", output::title("Auth set"));
+    output::println(output::title("Auth set"));
 
     if set_keys.len() > 1 {
         let results = auth_updater.set_bulk(&set_keys);
@@ -37,7 +37,7 @@ pub fn run_set(set_keys: Vec<String>, paths: &UpstreamPaths) -> Result<()> {
         output::status_line(Status::Ok, &applied.key, "updated");
     }
 
-    println!("{}", output::success("Auth saved."));
+    output::println(output::success("Auth saved."));
     Ok(())
 }
 
@@ -93,7 +93,7 @@ pub fn run_reset(paths: &UpstreamPaths) -> Result<()> {
 
     output::confirm_or_cancel("Reset all auth tokens to empty?", false)?;
     auth_storage.reset_to_defaults()?;
-    println!("{}", output::success("Auth reset to defaults."));
+    output::println(output::success("Auth reset to defaults."));
 
     Ok(())
 }
@@ -109,18 +109,20 @@ pub fn run_edit(paths: &UpstreamPaths) -> Result<()> {
             }
         });
 
-    println!("{}", output::title("Auth edit"));
-    output::action_note(format!("Opening with {}", editor));
+    output::println(output::title("Auth edit"));
+    if !output::is_quiet() {
+        output::action_note(format!("Opening with {}", editor));
+    }
 
     let status = std::process::Command::new(&editor)
         .arg(&paths.metadata.auth_file)
         .status()?;
 
     if status.success() {
-        println!("{}", output::success("Editor closed."));
+        output::println(output::success("Editor closed."));
 
         match AuthStorage::new(&paths.metadata.auth_file) {
-            Ok(_) => println!("{}", output::success("Auth file is valid.")),
+            Ok(_) => output::println(output::success("Auth file is valid.")),
             Err(e) => {
                 println!(
                     "{}",
