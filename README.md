@@ -1,5 +1,10 @@
 # Upstream
 
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="media/demo-still.webp">
+  <img src="media/demo.webp" width="100%" alt="Upstream finds and installs GitHub CLI, then upgrades ripgrep and Neovim and rebuilds duf from source.">
+</picture>
+
 Install and update software directly from upstream releases, without root access.
 Supports GitHub, GitLab, Gitea, AppImageHub, download pages, direct URLs, and source builds.
 

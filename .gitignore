@@ -16,3 +16,6 @@ test-server/artifacts/*
 
 # ci
 .release-state
+
+# other
+media/**/*.mp4

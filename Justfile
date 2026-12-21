@@ -28,6 +28,9 @@ test-artifact-server:
 generate-artifacts:
     scripts/test/generate-artifacts.py
 
+generate-demo:
+    scripts/dev/gen-demo.py --upstream target/debug/upstream --auth-file "$HOME/.upstream/metadata/auth.toml"
+
 test-all:
     just run-tests integration
     just run-tests end2end
