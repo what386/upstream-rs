@@ -1,7 +1,7 @@
 # TODO — upstream-cli
 
 @created: 2026-01-31
-@modified: 2026-12-20
+@modified: 2026-12-26
 
 
 ## Tasks
@@ -23,4 +23,8 @@
 - [x] feat: --quiet flag
       @created 2026-12-20 15:22
       @completed 2026-12-20 15:22
+
+- [x] feat: tui config editor (non-final ui expect changes)
+      @created 2026-12-26 14:14
+      @completed 2026-12-26 14:14
 
