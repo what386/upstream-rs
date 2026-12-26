@@ -8,12 +8,20 @@ Upstream works with the default settings. To view or change them:
 upstream config list
 upstream config get download.high_threads
 upstream config set download.high_threads=2 integration.systemd_units=false
+upstream config tui
 upstream config edit
 upstream config reset
 ```
 
 `edit` uses `EDITOR`, then `VISUAL`, then `nano` (or Notepad on Windows).
 `reset` asks for confirmation, then restores the defaults. It keeps installed packages.
+
+`tui` opens a settings editor in your terminal. Use the arrow keys and Enter to
+browse settings, see their descriptions and defaults, and edit values. Choose
+**Review and save** to see your changes, then **Save changes** to write them.
+Choose **Reset to defaults** to restore every setting in the draft and review
+the reset before saving.
+Choose **Cancel** from the main menu to discard your changes.
 
 ## Available keys
 

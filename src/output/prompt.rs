@@ -65,7 +65,7 @@ fn confirm_impl(prompt: impl fmt::Display, default_yes: bool) -> anyhow::Result<
     term.write_str(&format_prompt(prompt, suffix))?;
     term.flush()?;
 
-    let input = read_key_line(&term)?;
+    let input = read_key_line(&term)?.ok_or_else(|| anyhow::anyhow!("Cancelled"))?;
     let normalized = input.trim().to_ascii_lowercase();
     Ok(match normalized.as_str() {
         "y" | "yes" => true,
@@ -107,8 +107,23 @@ pub fn prompt_text_with_suffix(
     term.write_str(&format_prompt(prompt, suffix))?;
     term.flush()?;
 
-    let input = read_key_line(&term)?;
+    let input = read_key_line(&term)?.ok_or_else(|| anyhow::anyhow!("Cancelled"))?;
     resolve_text_prompt_value(input.trim(), default)
+}
+
+pub(crate) fn prompt_menu_text(
+    prompt: impl fmt::Display,
+    current: &str,
+) -> anyhow::Result<Option<String>> {
+    let term = prompt_term()?;
+    term.write_str(&format_prompt(prompt, &format!(" [{current}] ")))?;
+    term.flush()?;
+
+    let input = read_key_line(&term)?;
+    if input.is_none() {
+        term.clear_line()?;
+    }
+    Ok(input)
 }
 
 fn prompt_term() -> anyhow::Result<Term> {
@@ -131,7 +146,7 @@ fn prompt_term() -> anyhow::Result<Term> {
     Ok(term)
 }
 
-fn read_key_line(term: &Term) -> anyhow::Result<String> {
+fn read_key_line(term: &Term) -> anyhow::Result<Option<String>> {
     let mut input = String::new();
     loop {
         match term.read_key_raw()? {
@@ -139,10 +154,10 @@ fn read_key_line(term: &Term) -> anyhow::Result<String> {
                 crate::application::cancellation::request();
                 return Err(crate::application::cancellation::Cancelled.into());
             }
-            Key::Escape => anyhow::bail!("Cancelled"),
+            Key::Escape => return Ok(None),
             Key::Enter => {
                 term.write_line("")?;
-                return Ok(input);
+                return Ok(Some(input));
             }
             Key::Backspace if input.pop().is_some() => {
                 term.write_str("\u{8} \u{8}")?;
@@ -220,7 +235,7 @@ pub fn select_from_table(
     headers: &[String],
     items: &[String],
 ) -> anyhow::Result<Option<usize>> {
-    select_from_table_impl(prompt, headers, items, None)
+    select_from_table_impl(prompt, headers, items, None, None)
 }
 
 pub fn select_from_table_with_preview(
@@ -237,7 +252,16 @@ pub fn select_from_table_with_preview(
         );
     }
 
-    select_from_table_impl(prompt, headers, items, Some(previews))
+    select_from_table_impl(prompt, headers, items, Some(previews), None)
+}
+
+pub(crate) fn select_menu(
+    prompt: impl fmt::Display,
+    items: &[String],
+    previews: Option<&[String]>,
+    selected: usize,
+) -> anyhow::Result<Option<usize>> {
+    select_from_table_impl(prompt, &[], items, previews, Some(selected))
 }
 
 fn select_from_table_impl(
@@ -245,6 +269,7 @@ fn select_from_table_impl(
     headers: &[String],
     items: &[String],
     previews: Option<&[String]>,
+    menu_selection: Option<usize>,
 ) -> anyhow::Result<Option<usize>> {
     if items.is_empty() {
         return Ok(None);
@@ -256,7 +281,14 @@ fn select_from_table_impl(
     }
 
     with_progress_suspended(|| {
-        select_from_list_with_term(&term, &prompt.to_string(), headers, items, previews)
+        select_from_list_with_term(
+            &term,
+            &prompt.to_string(),
+            headers,
+            items,
+            previews,
+            menu_selection,
+        )
     })
 }
 
@@ -266,8 +298,9 @@ fn select_from_list_with_term(
     headers: &[String],
     items: &[String],
     previews: Option<&[String]>,
+    menu_selection: Option<usize>,
 ) -> anyhow::Result<Option<usize>> {
-    let mut selected = 0;
+    let mut selected = menu_selection.unwrap_or_default();
     let mut top = 0;
     let mut rendered_lines = 0;
 
@@ -280,18 +313,21 @@ fn select_from_list_with_term(
             render_selection(term, prompt, headers, items, selected, &mut top, previews)?;
 
         match selection_action_for_key(term.read_key_raw()?) {
-            SelectionAction::Accept => {
-                term.clear_line()?;
-                return Ok(Some(selected));
-            }
-            SelectionAction::Cancel => {
-                term.clear_line()?;
-                return Ok(None);
-            }
-            SelectionAction::Interrupt => {
-                term.clear_line()?;
-                crate::application::cancellation::request();
-                return Err(crate::application::cancellation::Cancelled.into());
+            action @ (SelectionAction::Accept
+            | SelectionAction::Cancel
+            | SelectionAction::Interrupt) => {
+                if action == SelectionAction::Interrupt {
+                    crate::application::cancellation::request();
+                }
+                if menu_selection.is_some() {
+                    clear_rendered_selection(term, rendered_lines)?;
+                } else {
+                    term.clear_line()?;
+                }
+                if action == SelectionAction::Interrupt {
+                    return Err(crate::application::cancellation::Cancelled.into());
+                }
+                return Ok((action == SelectionAction::Accept).then_some(selected));
             }
             SelectionAction::Next => selected = (selected + 1) % items.len(),
             SelectionAction::Previous => {

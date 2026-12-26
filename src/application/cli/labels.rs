@@ -48,6 +48,7 @@ impl fmt::Display for ConfigAction {
             ConfigAction::Get { .. } => write!(f, "config get"),
             ConfigAction::List => write!(f, "config list"),
             ConfigAction::Edit => write!(f, "config edit"),
+            ConfigAction::Tui => write!(f, "config tui"),
             ConfigAction::Reset => write!(f, "config reset"),
         }
     }

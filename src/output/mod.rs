@@ -6,6 +6,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
+pub(crate) mod editor;
 mod markdown;
 mod other;
 mod prompt;

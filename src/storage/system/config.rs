@@ -78,6 +78,11 @@ impl ConfigStorage {
 
     /// Sets a configuration value at the given key path (e.g., "download.low_threads").
     pub fn try_set_value(&mut self, key_path: &str, value: &str) -> Result<()> {
+        self.stage_value(key_path, value)?;
+        self.save_config().context("Failed to save config")
+    }
+
+    pub(crate) fn stage_value(&mut self, key_path: &str, value: &str) -> Result<()> {
         let key_path = key_path.trim();
 
         if key_path.is_empty() {
@@ -104,8 +109,7 @@ impl ConfigStorage {
         current.insert(final_key[0].to_string(), parsed_value);
 
         self.config = root.try_into().context("Failed to update config")?;
-
-        self.save_config().context("Failed to save config")
+        Ok(())
     }
 
     /// Gets a configuration value at the given key path.
@@ -144,8 +148,12 @@ impl ConfigStorage {
 
     /// Resets all configuration to defaults.
     pub fn reset_to_defaults(&mut self) -> Result<()> {
-        self.config = AppConfig::default();
+        self.stage_defaults();
         self.save_config()
+    }
+
+    pub(crate) fn stage_defaults(&mut self) {
+        self.config = AppConfig::default();
     }
 
     fn convert_value(&self, value: &str) -> Result<toml::Value> {

@@ -323,6 +323,7 @@ impl Cli {
                 ConfigAction::Get { keys } => commands::config::run_get(keys, paths),
                 ConfigAction::List => commands::config::run_list(paths),
                 ConfigAction::Edit => commands::config::run_edit(paths),
+                ConfigAction::Tui => commands::config::run_tui(paths),
                 ConfigAction::Reset => commands::config::run_reset(paths),
             },
 

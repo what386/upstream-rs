@@ -511,7 +511,10 @@ impl Commands {
             }
             Commands::Config { action } => !matches!(
                 action,
-                ConfigAction::Get { .. } | ConfigAction::List | ConfigAction::Edit
+                ConfigAction::Get { .. }
+                    | ConfigAction::List
+                    | ConfigAction::Edit
+                    | ConfigAction::Tui
             ),
             Commands::Auth { action } => !matches!(
                 action,
@@ -693,6 +696,9 @@ pub enum ConfigAction {
         Uses EDITOR, then VISUAL, then a platform default. Upstream validates the edited file \
         after the editor exits successfully.")]
     Edit,
+
+    /// Edit settings interactively in the terminal
+    Tui,
 
     /// Reset config.toml to defaults
     #[command(long_about = "Reset config.toml to defaults.\n\n\
