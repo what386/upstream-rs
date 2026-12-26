@@ -123,6 +123,7 @@ pub async fn run_import_packages(
     if !output::is_quiet() {
         output::action_note(format!("Source: {}", path.display()));
     }
+
     let result = import_op
         .import_packages(&path, latest, &mut progress_callback)
         .await;
@@ -158,6 +159,7 @@ pub fn run_import_keys(path: PathBuf, paths: &UpstreamPaths, app_config: &AppCon
     if !output::is_quiet() {
         output::action_note(format!("Source: {}", path.display()));
     }
+
     import_op.import_keys(&path, &mut progress_callback)?;
 
     pb.finish_and_clear();
@@ -174,6 +176,7 @@ pub fn run_import_config(path: PathBuf, paths: &UpstreamPaths) -> Result<()> {
     if !output::is_quiet() {
         output::action_note(format!("Source: {}", path.display()));
     }
+
     if !path.exists() {
         bail!("Config import source '{}' does not exist", path.display());
     }
@@ -224,6 +227,7 @@ pub async fn run_import_profile(path: PathBuf, latest: bool, paths: &UpstreamPat
     if !output::is_quiet() {
         output::action_note(format!("Source: {}", path.display()));
     }
+
     let result = import_op
         .import_profile(&path, latest, &mut progress_callback)
         .await;
@@ -307,6 +311,7 @@ fn new_import_progress_callback(pb: &ProgressBar, total: u32) -> impl FnMut(Impo
             if !routine || !output::is_quiet() {
                 progress_pb.suspend(|| println!("{row}"));
             }
+
             progress_pb.set_message(render_import_progress(&active_rows, completed, total));
         }
         ImportProgressEvent::Clear => {

@@ -93,6 +93,7 @@ impl PagerState {
                 let next = self
                     .horizontal_stops
                     .partition_point(|&stop| stop <= self.left);
+
                 self.left = self
                     .horizontal_stops
                     .get(next)
@@ -103,6 +104,7 @@ impl PagerState {
                 let next = self
                     .horizontal_stops
                     .partition_point(|&stop| stop < self.left);
+
                 self.left = self.horizontal_stops[..next]
                     .last()
                     .copied()
@@ -147,11 +149,13 @@ fn table_scroll_stops(
             previous += step;
             stops.push(previous);
         }
+
         if target > previous {
             stops.push(target);
             previous = target;
         }
     }
+
     stops
 }
 
@@ -625,6 +629,7 @@ mod tests {
             state.apply(PagerAction::NextColumn);
             assert_eq!(state.left, offset);
         }
+
         for offset in [15, 6, 0, 0] {
             state.apply(PagerAction::PreviousColumn);
             assert_eq!(state.left, offset);
@@ -638,6 +643,7 @@ mod tests {
             state.apply(PagerAction::NextColumn);
             assert_eq!(state.left, offset);
         }
+
         for offset in [25, 18, 9, 0] {
             state.apply(PagerAction::PreviousColumn);
             assert_eq!(state.left, offset);
@@ -685,6 +691,7 @@ mod tests {
             false,
             &[0, 4],
         );
+
         assert_eq!(table.width, 12);
         assert_eq!(table.footer.width(80), table.width);
         assert_eq!(table.footer.width(8), 8);

@@ -123,6 +123,7 @@ pub(crate) fn prompt_menu_text(
     if input.is_none() {
         term.clear_line()?;
     }
+
     Ok(input)
 }
 
@@ -319,14 +320,17 @@ fn select_from_list_with_term(
                 if action == SelectionAction::Interrupt {
                     crate::application::cancellation::request();
                 }
+
                 if menu_selection.is_some() {
                     clear_rendered_selection(term, rendered_lines)?;
                 } else {
                     term.clear_line()?;
                 }
+
                 if action == SelectionAction::Interrupt {
                     return Err(crate::application::cancellation::Cancelled.into());
                 }
+
                 return Ok((action == SelectionAction::Accept).then_some(selected));
             }
             SelectionAction::Next => selected = (selected + 1) % items.len(),

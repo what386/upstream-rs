@@ -101,6 +101,7 @@ pub fn run(names: Vec<String>, force: bool, dry_run: bool, paths: &UpstreamPaths
             &[],
         );
     }
+
     output::confirm_or_cancel("Proceed with removal?", true)?;
 
     let overall_pb = ProgressBar::new(names.len() as u64);
@@ -134,6 +135,7 @@ pub fn run(names: Vec<String>, force: bool, dry_run: bool, paths: &UpstreamPaths
         if output::is_quiet() && strip_ansi_codes(msg).trim_start().starts_with("[ok]") {
             return;
         }
+
         if let Some(key) = completion_message_key(msg) {
             if let Ok(mut rows) = active_rows_for_messages.lock() {
                 rows.remove(&key);
@@ -169,8 +171,10 @@ pub fn run(names: Vec<String>, force: bool, dry_run: bool, paths: &UpstreamPaths
             {
                 eprintln!("{message}");
             }
+
             return;
         }
+
         if let Ok(mut rows) = active_rows_for_progress.lock() {
             rows.insert(
                 name.to_string(),

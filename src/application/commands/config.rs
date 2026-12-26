@@ -304,6 +304,7 @@ pub fn run_tui(paths: &UpstreamPaths) -> Result<()> {
             read_config_file(path)? == original_file,
             "Configuration changed while the editor was open. Reopen `upstream config tui` to edit the latest version."
         );
+
         cancellation::check()?;
         draft.save_config()?;
         output::println(output::success("Configuration saved."));
@@ -340,6 +341,7 @@ mod tests {
                 _ => panic!("Editor input does not match the type of {}", field.key),
             }
         }
+
         assert!(
             keys.is_empty(),
             "Settings missing from the editor: {keys:?}"

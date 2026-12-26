@@ -49,6 +49,7 @@ impl Editor {
             .iter()
             .map(|section| section.name.to_owned())
             .collect();
+
         let review_index = items.len();
         items.push("Review and save".to_owned());
         let reset_index = items.len();
@@ -62,15 +63,18 @@ impl Editor {
                 edit_section(section, draft, defaults)?;
                 continue;
             }
+
             if index == reset_index {
                 draft.stage_defaults();
             } else if index != review_index {
                 break;
             }
+
             if self.review_changes(draft, &original)? {
                 return Ok(true);
             }
         }
+
         Ok(false)
     }
 
@@ -101,6 +105,7 @@ impl Editor {
                     format!("{key}  {} → {}", original[key], current[key])
                 })
                 .collect();
+
             items.push("Save changes".to_owned());
             items.push("Back".to_owned());
             let Some(index) = select_menu(
@@ -112,9 +117,11 @@ impl Editor {
             else {
                 return Ok(false);
             };
+
             let Some(field) = changes.get(index) else {
                 return Ok(index == changes.len());
             };
+
             selected = index;
             field.edit(draft, &current[field.key])?;
         }
@@ -139,17 +146,21 @@ fn edit_section(
                 Input::Toggle => "Enter to toggle",
                 _ => "Enter to edit",
             };
+
             previews.push(format!("{}\n{action}", field.description));
         }
+
         items.push("Back".to_owned());
         previews.push(String::new());
 
         let Some(index) = select_menu(section.name, &items, Some(&previews), selected)? else {
             return Ok(());
         };
+
         let Some(field) = section.fields.get(index) else {
             return Ok(());
         };
+
         selected = index;
         field.edit(draft, &current[field.key])?;
     }
@@ -168,11 +179,13 @@ impl Field {
                     if value.is_empty() {
                         break;
                     }
+
                     if let Ok(number) = value.parse::<i64>()
                         && draft.stage(self.key, &number.to_string()).is_ok()
                     {
                         break;
                     }
+
                     eprintln!("Enter a whole number in range for {}.", self.key);
                 }
             }
@@ -181,12 +194,14 @@ impl Field {
                     .iter()
                     .position(|&choice| choice == current)
                     .unwrap_or_default();
+
                 let items: Vec<_> = choices.iter().map(|&choice| choice.to_owned()).collect();
                 if let Some(index) = select_menu(self.key, &items, None, selected)? {
                     draft.stage(self.key, choices[index])?;
                 }
             }
         }
+
         Ok(())
     }
 }

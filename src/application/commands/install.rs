@@ -289,6 +289,7 @@ async fn run_release_plan(
             "Net disk change:",
         );
     }
+
     output::confirm_or_cancel("Proceed with installation?", true)?;
 
     let pb = ProgressBar::new_spinner();
@@ -313,10 +314,12 @@ async fn run_release_plan(
             pending_notices.push(message);
             return;
         }
+
         if output::is_quiet() {
             if let PackageProgressEvent::Warning(message) = event {
                 eprintln!("{message}");
             }
+
             return;
         }
 

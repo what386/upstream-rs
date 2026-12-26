@@ -1835,6 +1835,7 @@ mod tests {
                 installed.install_path.unwrap().join("help-probed").exists(),
                 terminal && !CompletionManager::installed_shells().is_empty(),
             );
+
             if expected {
                 let content = fs::read_to_string(launcher).unwrap();
                 assert!(content.contains(&format!(
@@ -2073,6 +2074,7 @@ mod tests {
 
         let mut database = PackageDatabase::open(&paths.metadata.packages_database_file)
             .expect("open package database");
+
         let mut settings = crate::storage::database::PackageSettings::new(&previous.id);
         settings.trust_mode = Some(crate::models::common::enums::TrustMode::None);
         database
@@ -2086,6 +2088,7 @@ mod tests {
             database.get_package_settings(&previous.id).unwrap(),
             Some(settings)
         );
+
         assert!(!old_icon.exists());
 
         assert!(

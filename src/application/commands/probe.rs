@@ -203,10 +203,12 @@ pub async fn run(
             progress_pb.suspend(|| eprintln!("{message}"));
             return;
         }
+
         if output::is_quiet() {
             if let PackageProgressEvent::Warning(message) = event {
                 eprintln!("{message}");
             }
+
             return;
         }
 
@@ -929,6 +931,7 @@ mod tests {
         assert!(
             build_probe_asset_choices(&releases, &provider_manager, &package, false).is_empty()
         );
+
         let choices = build_probe_asset_choices(&releases, &provider_manager, &package, true);
         let table = ProbeAssetChoiceTable::from_choices(&choices);
 

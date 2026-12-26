@@ -179,6 +179,7 @@ pub async fn run(
     if output::show_confirmation_details() {
         output::print_transaction_table(&transaction_rows, &impact, "Net disk change:");
     }
+
     output::confirm_or_cancel(format!("Reinstall {} package(s)?", names.len()), true)?;
 
     let mut reinstalled = 0_u32;
@@ -213,10 +214,12 @@ pub async fn run(
                 progress_pb.suspend(|| eprintln!("{message}"));
                 return;
             }
+
             if output::is_quiet() {
                 if let PackageProgressEvent::Warning(message) = event {
                     eprintln!("{message}");
                 }
+
                 return;
             }
 
@@ -274,9 +277,11 @@ pub async fn run(
             "reinstalled",
             completion_subject_width,
         );
+
         if !output::is_quiet() {
             completion_lines.push(line);
         }
+
         reinstalled += 1;
     }
 

@@ -283,6 +283,7 @@ fn format_package_table(
         ("Ref", widths.reference),
         ("Flags", 0),
     ];
+
     let detailed = [
         ("ID", widths.id),
         ("Commands", widths.commands),
@@ -295,6 +296,7 @@ fn format_package_table(
         ("Updated", widths.updated),
         ("Install Path", widths.path),
     ];
+
     let columns: &[(&str, usize)] = if verbose { &detailed } else { &compact };
     let column_starts = columns
         .iter()
@@ -330,6 +332,7 @@ fn write_table_row<'a>(
         if index > 0 {
             out.push(' ');
         }
+
         if index + 1 == columns.len() {
             // The last cell can extend beyond its assigned width.
             out.push_str(&pad_str(cell, width, Alignment::Left, None));
@@ -338,6 +341,7 @@ fn write_table_row<'a>(
             out.push_str(&pad_str(&cell, width, Alignment::Left, None));
         }
     }
+
     out.push('\n');
 }
 
@@ -352,6 +356,7 @@ fn write_package_row(
     } else {
         "-"
     };
+
     let pin_indicator = if package.is_pinned { "P" } else { "-" };
     let flags = format!("{desktop_indicator}{pin_indicator}");
     let commands = package_commands(package);
@@ -416,6 +421,7 @@ mod tests {
         for verbose in [false, true] {
             let (header, body, starts) =
                 format_package_table(std::slice::from_ref(&package), verbose, 80);
+
             let command_offset = starts[1];
             assert_eq!(header.find("Commands"), Some(command_offset));
             let command_byte = body.find("tool").expect("command cell");

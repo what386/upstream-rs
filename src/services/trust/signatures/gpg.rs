@@ -199,6 +199,7 @@ mod tests {
                 "{command:?}: {}",
                 String::from_utf8_lossy(&output.stderr)
             );
+
             output.stdout
         }
 
@@ -206,6 +207,7 @@ mod tests {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return,
             result => assert!(result.unwrap().status.success()),
         }
+
         let signer = Keyring::new();
         let verifier = Keyring::new();
         run(signer.command().args([
@@ -244,6 +246,7 @@ mod tests {
             if armor {
                 command.arg("--armor");
             }
+
             run(command
                 .args(["--pinentry-mode", "loopback", "--detach-sign", "--output"])
                 .arg(signature)
@@ -258,6 +261,7 @@ mod tests {
             verify_with_gpg(&mut verifier.command(), &payload, &binary).unwrap(),
             SignatureVerificationStatus::NoTrustedKeyMatched
         ));
+
         let ownertrust = verifier.0.path().join("ownertrust.txt");
         fs::write(&ownertrust, format!("{fingerprint}:6:\n")).unwrap();
         run(verifier

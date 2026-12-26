@@ -21,9 +21,11 @@ pub fn verify_cosign_signature(
     else {
         return SignatureVerificationStatus::InvalidSignature;
     };
+
     let Ok(signature) = DerSignature::from_bytes(&decoded) else {
         return SignatureVerificationStatus::InvalidSignature;
     };
+
     for key in trusted_keys {
         let Ok(verification_key) = VerifyingKey::from_public_key_pem(key.key.trim()) else {
             continue;
@@ -58,6 +60,7 @@ mod tests {
             "DMX2n11h09NBb6eswtk6j7qjcg6P35307hVavmG17M6yMP0DlsIKXYvdqw==\n",
             "-----END PUBLIC KEY-----\n",
         );
+
         let signature = "MEUCIQCtr9YZ+aKk5MuN8hW3ejklyZjLZaYYuJLP3f4FXeMYZwIgQnk0GqQjHTkk+M7E3npw2HWvEI7ZbV6RS7YLvI9Cmo0=\n";
 
         let keys = [CosignPublicKey {

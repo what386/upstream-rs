@@ -205,6 +205,7 @@ pub async fn run(
             if output::is_quiet() {
                 return;
             }
+
             match event {
                 UpgradePreviewEvent::Started { package_width } => {
                     let layout = TransactionTableLayout::upgrade_preview(package_width);
@@ -294,6 +295,7 @@ pub async fn run(
             }
         }
     }
+
     confirm_or_show_changelog(&context.provider_manager, &preview_rows).await?;
 
     let overall_pb = ProgressBar::new(preview_rows.len() as u64);
@@ -1166,6 +1168,7 @@ mod tests {
                 latest: "2.0.0".into(),
             },
         };
+
         let mut rows = vec![available("working"), available("broken")];
         ensure_checks_succeeded(&rows).unwrap();
 

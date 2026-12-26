@@ -32,6 +32,7 @@ pub fn run_export_packages(path: PathBuf, paths: &UpstreamPaths) -> Result<()> {
     if !output::is_quiet() {
         output::action_note(format!("Destination: {}", path.display()));
     }
+
     export_op.export_packages(&path, &mut progress_callback)?;
 
     pb.finish_and_clear();
@@ -56,6 +57,7 @@ pub fn run_export_keys(path: PathBuf, paths: &UpstreamPaths) -> Result<()> {
     if !output::is_quiet() {
         output::action_note(format!("Destination: {}", path.display()));
     }
+
     export_op.export_keys(&path, &mut progress_callback)?;
 
     pb.finish_and_clear();
@@ -80,6 +82,7 @@ pub fn run_export_config(path: PathBuf, paths: &UpstreamPaths) -> Result<()> {
     if !output::is_quiet() {
         output::action_note(format!("Destination: {}", path.display()));
     }
+
     export_op.export_config(&path, &mut progress_callback)?;
 
     pb.finish_and_clear();
@@ -104,6 +107,7 @@ pub fn run_export_profile(path: PathBuf, paths: &UpstreamPaths) -> Result<()> {
     if !output::is_quiet() {
         output::action_note(format!("Destination: {}", path.display()));
     }
+
     export_op.export_profile(&path, &mut progress_callback)?;
 
     pb.finish_and_clear();

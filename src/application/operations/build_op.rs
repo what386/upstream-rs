@@ -238,6 +238,7 @@ impl<'a> BuildOperation<'a> {
                 disk_impact.download,
             )]);
         }
+
         output::confirm_or_cancel("Proceed with installation?", true)?;
 
         let worker = BuildWorker::new(self.provider_manager, self.paths);

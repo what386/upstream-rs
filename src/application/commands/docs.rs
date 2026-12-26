@@ -129,6 +129,7 @@ async fn run_fetch_readmes(
     if output::is_quiet() {
         overall_pb.set_draw_target(indicatif::ProgressDrawTarget::hidden());
     }
+
     overall_pb.set_style(ProgressStyle::with_template(
         "{spinner:.green} Fetched {pos}/{len} READMEs{msg}",
     )?);
