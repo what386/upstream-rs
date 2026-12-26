@@ -134,6 +134,7 @@ fn failed_update_check_logs_package_and_provider_context() {
         Provider::Gitea,
         None,
     );
+
     package.tag_pattern = Some("[".into()); // Invalid saved glob fails before any provider request.
     PackageDatabase::open(&home.0.join(".upstream/metadata/packages.db"))
         .unwrap()
@@ -148,12 +149,14 @@ fn failed_update_check_logs_package_and_provider_context() {
         .iter()
         .find(|event| event["fields"]["message"] == "Package update check failed")
         .expect("failed package check event");
+
     assert_eq!(error["level"], "ERROR");
     assert_eq!(error["fields"]["package"], package_id);
     assert_eq!(
         error["fields"]["provider"].as_str().unwrap().to_lowercase(),
         "gitea"
     );
+
     assert!(
         error["fields"]["error"]
             .as_str()
