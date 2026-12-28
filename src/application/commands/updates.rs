@@ -69,7 +69,7 @@ pub(crate) fn notification_message(snapshot: &UpdateSnapshot, now: Timestamp) ->
     let noun = if count == 1 { "update" } else { "updates" };
     let age = human_units::compact_age(last_checked, now);
     Some(format!(
-        "upstream: {count} pending software {noun} (last checked {age}).\nRun 'upstream updates' to view them.\n"
+        "upstream: {count} software {noun} (checked {age}).\nRun 'upstream updates' to view them.\n"
     ))
 }
 
