@@ -12,3 +12,10 @@
 - [ ] fix the tui elements not resizing maybe if i feel like it
       @created 2026-12-29 19:19
 
+
+## Completed
+
+- [x] fix nushell pipes
+      @created 2026-12-29 19:24
+      @completed 2026-12-29 19:24
+
