@@ -13,7 +13,7 @@ Supported shells:
   fish
   zsh
   elvish
-  nushell (or nu; requires Nushell 0.117+)
+  nushell (or nu; requires Nushell 0.118+)
 EOF
 }
 

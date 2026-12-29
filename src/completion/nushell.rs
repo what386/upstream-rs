@@ -83,7 +83,7 @@ pub fn generate(cmd: &mut Command, out: &mut dyn Write) {
                     | "upstream upgrade --check"
                     | "upstream upgrade -c"
             ) {
-                writeln!(out, "  @structured [--json] {{ from json }}")
+                writeln!(out, "  @structured --pipe-only [--json] {{ from json }}")
                     .expect("write Nushell structured output annotation");
             }
         }
