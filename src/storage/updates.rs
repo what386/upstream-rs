@@ -201,7 +201,8 @@ mod tests {
         let fixture = Fixture::new("merge");
         let paths = &fixture.0;
         let packages = [package("a"), package("b"), package("c")];
-        let first = Timestamp::now() - jiff::SignedDuration::from_hours(48);
+        let now = Timestamp::now();
+        let first = now - jiff::SignedDuration::from_hours(48);
         refresh(paths, &packages, &[available("a"), available("b")], first).unwrap();
         refresh(
             paths,
@@ -216,16 +217,16 @@ mod tests {
                     },
                 ),
             ],
-            Timestamp::now(),
+            now,
         )
         .unwrap();
         let snapshot = load(paths).unwrap().unwrap();
         assert_eq!(snapshot.updates.len(), 3);
         assert_eq!(snapshot.updates["b"].checked_at, first);
         assert!(
-            notification_message(&snapshot, Timestamp::now())
+            notification_message(&snapshot, now)
                 .unwrap()
-                .contains("3 pending software updates (last checked 0s ago)")
+                .contains("3 software updates (checked 0s ago)")
         );
 
         refresh(
@@ -621,7 +622,7 @@ mod tests {
         let snapshot = load(&fixture.0).unwrap().unwrap();
         assert_eq!(
             notification_message(&snapshot, now).unwrap(),
-            "upstream: 1 pending software update (last checked 0s ago).\nRun 'upstream updates' to view them.\n"
+            "upstream: 1 software update (checked 0s ago).\nRun 'upstream updates' to view them.\n"
         );
     }
 }
