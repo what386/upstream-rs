@@ -1,6 +1,13 @@
 # Changelog — upstream-cli
 
-*Generated on 2026-12-26*
+*Generated on 2026-12-29*
+
+## 2.31.1 — 2026-12-29
+
+### Changes
+
+- fix nushell pipes
+
 
 ## 2.31.0 — 2026-12-26
 
