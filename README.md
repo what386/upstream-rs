@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="media/demo-still.webp">
-  <img src="media/demo/demo.webp" width="100%" alt="Example showing upstream finding and installing GitHub CLI, then upgrading ripgrep and Neovim, and rebuilding duf from source.">
+  <img src="media/demo/demo.webp" width="100%" alt="Upstream finds and installs GitHub CLI, then upgrades ripgrep and Neovim and rebuilds duf from source.">
 </picture>
 
 Install and update software directly from upstream releases, without root access.
